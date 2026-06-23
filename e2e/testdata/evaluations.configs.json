@@ -1,0 +1,1782 @@
+{
+  "configs": {
+    "since": -1,
+    "till": 1457552620999,
+    "removed": null,
+    "updated": [
+      {
+        "identifier": "qc_team",
+        "variants": {
+          "yes": {},
+          "no": {}
+        },
+        "targeting": {
+          "default": "no",
+          "seed": -1984784937,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "yes",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "WHITELIST",
+                  "data": {
+                    "values": [
+                      "pato@split.io",
+                      "trevor@split.io"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "partitions": [
+                {
+                  "variant": "yes",
+                  "size": 0
+                },
+                {
+                  "variant": "no",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "IN_SEGMENT",
+                  "data": {
+                    "value": "developers"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "whitelist",
+        "variants": {
+          "allowed": {},
+          "not_allowed": {}
+        },
+        "targeting": {
+          "default": "not_allowed",
+          "seed": 104328192,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "allowed",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "WHITELIST",
+                  "data": {
+                    "values": [
+                      "facundo@split.io",
+                      "bilal@split.io",
+                      "nadia@split.io"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "partitions": [
+                {
+                  "variant": "allowed",
+                  "size": 0
+                },
+                {
+                  "variant": "not_allowed",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS",
+                  "data": {}
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "employees",
+        "variants": {
+          "on": {
+            "teams": {
+              "fme": true,
+              "sdk": 1
+            },
+            "countries": [
+              "AR",
+              "US"
+            ],
+            "others": null
+          },
+          "off": {
+            "teams": {
+              "fme": true,
+              "sdk": 0
+            },
+            "countries": [
+              "AR",
+              "US"
+            ],
+            "others": true
+          }
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 1461592538,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "IN_SEGMENT",
+                  "data": {
+                    "value": "employees"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "employees_between_21_and_50_and_chrome",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -1073105888,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "IN_SEGMENT",
+                  "data": {
+                    "value": "employees"
+                  }
+                },
+                {
+                  "type": "BETWEEN",
+                  "attribute": "age",
+                  "data": {
+                    "type": null,
+                    "value1": 21,
+                    "value2": 50
+                  }
+                },
+                {
+                  "type": "WHITELIST",
+                  "attribute": "agent",
+                  "data": {
+                    "values": [
+                      "chrome"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_gte_10_and_user_attr2_is_not_foo",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 481329258,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "GREATER_THAN_OR_EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": null,
+                    "value": 10
+                  }
+                },
+                {
+                  "type": "WHITELIST",
+                  "attribute": "attr2",
+                  "negate": true,
+                  "data": {
+                    "values": [
+                      "foo"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_account_in_whitelist",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -2122983143,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "WHITELIST",
+                  "attribute": "account",
+                  "data": {
+                    "values": [
+                      "key_1@split.io",
+                      "key_2@split.io",
+                      "key_3@split.io",
+                      "key_4@split.io",
+                      "key_5@split.io"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_account_in_segment_all",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -790401804,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS",
+                  "attribute": "account"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_account_in_segment_all_50_50",
+        "variants": {
+          "lower": {},
+          "higher": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 968686,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "lower",
+                  "size": 50
+                },
+                {
+                  "variant": "higher",
+                  "size": 50
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_account_in_segment_all_50_50_2",
+        "variants": {
+          "lower": {},
+          "higher": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 96868,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "lower",
+                  "size": 50
+                },
+                {
+                  "variant": "higher",
+                  "size": 50
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS",
+                  "data": null
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_btw_datetime_1458240947021_and_1458246884077",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 622265394,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "BETWEEN",
+                  "attribute": "attr",
+                  "data": {
+                    "type": "DATETIME",
+                    "value1": 1458240947021,
+                    "value2": 1458246884077
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_btw_number_10_and_20",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 1870594950,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "BETWEEN",
+                  "attribute": "attr",
+                  "data": {
+                    "type": "NUMBER",
+                    "value1": 10,
+                    "value2": 20
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_btw_10_and_20",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -976719381,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "BETWEEN",
+                  "attribute": "attr",
+                  "data": {
+                    "type": null,
+                    "value1": 10,
+                    "value2": 20
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_lte_datetime_1458240947021",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 455590578,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "LESS_THAN_OR_EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": "DATETIME",
+                    "value": 1458240947021
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_lte_number_10",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 1895728928,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "LESS_THAN_OR_EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": "NUMBER",
+                    "value": 10
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_lte_10",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 773481472,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "LESS_THAN_OR_EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": null,
+                    "value": 10
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_gte_datetime_1458240947021",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 582849993,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "GREATER_THAN_OR_EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": "DATETIME",
+                    "value": 1458240947021
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_gte_number_10",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -1710564342,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "GREATER_THAN_OR_EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": "NUMBER",
+                    "value": 10
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_gte_10",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 2016359772,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "GREATER_THAN_OR_EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": null,
+                    "value": 10
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_eq_datetime_1458240947021",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -1927656676,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": "DATETIME",
+                    "value": 1458240947021
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_eq_number_ten",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 643770303,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": "NUMBER",
+                    "value": 10
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "user_attr_eq_ten",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": 1276593955,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "EQUAL_TO",
+                  "attribute": "attr",
+                  "data": {
+                    "type": null,
+                    "value": 10
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "hierarchical_dep_always_on",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -790396804,
+          "conditions": [
+            {
+              "label": "hierarchical dependency always on label",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS",
+                  "date": {},
+                  "attribute": null,
+                  "negate": null
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "always_on",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -790401604,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "always_off",
+        "variants": {
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -790401604,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "off",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "always_on_impressions_disabled_true",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "targeting": {
+          "default": "off",
+          "seed": -790401604,
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        },
+        "impressionsDisabled": true
+      },
+      {
+        "identifier": "ta_bucket1_test",
+        "variants": {
+          "rollout_treatment": {},
+          "default_treatment": {}
+        },
+        "targeting": {
+          "default": "default_treatment",
+          "seed": -1222652054,
+          "trafficAllocation": 1,
+          "trafficAllocationSeed": -1667452163,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "partitions": [
+                {
+                  "variant": "rollout_treatment",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "split_with_config",
+        "variants": {
+          "o.n": {
+            "color": "brown",
+            "dimensions": {
+              "height": 12,
+              "width": 14
+            },
+            "text": {
+              "inner": "click me"
+            }
+          },
+          "off": {
+            "color": "blue",
+            "dimensions": {
+              "height": 12,
+              "width": 14
+            },
+            "text": {
+              "inner": "click me"
+            }
+          }
+        },
+        "changeNumber": 828282828282,
+        "targeting": {
+          "default": "o.n",
+          "seed": -1222652064,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": -1667492163,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "partitions": [
+                {
+                  "variant": "o.n",
+                  "size": 0
+                },
+                {
+                  "variant": "off",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "WHITELIST",
+                  "attribute": "group",
+                  "data": {
+                    "values": [
+                      "value_without_config"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "another expected label",
+              "partitions": [
+                {
+                  "variant": "o.n",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        },
+        "impressionsDisabled": false
+      },
+      {
+        "identifier": "semver_between",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1675259356568,
+        "targeting": {
+          "default": "off",
+          "seed": -1053389887,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1068038034,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "between semver",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "BETWEEN_SEMVER",
+                  "attribute": "version",
+                  "data": {
+                    "value1": "1.22.9",
+                    "value2": "2.1.0"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 0
+                },
+                {
+                  "variant": "off",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "semver_equalto",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1675259356568,
+        "targeting": {
+          "default": "off",
+          "seed": -1053389887,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1068038034,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "equal to semver",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "EQUAL_TO_SEMVER",
+                  "attribute": "version",
+                  "data": {
+                    "value": "1.22.9"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 0
+                },
+                {
+                  "variant": "off",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "semver_greater_or_equalto",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1675259356568,
+        "targeting": {
+          "default": "off",
+          "seed": -1053389887,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1068038034,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "greater than or equal to semver",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "GREATER_THAN_OR_EQUAL_TO_SEMVER",
+                  "attribute": "version",
+                  "data": {
+                    "value": "1.22.9"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 0
+                },
+                {
+                  "variant": "off",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "semver_inlist",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1675259356568,
+        "targeting": {
+          "default": "off",
+          "seed": -1053389887,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1068038034,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "in list semver",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "IN_LIST_SEMVER",
+                  "attribute": "version",
+                  "data": {
+                    "values": [
+                      "1.22.9",
+                      "2.1.0"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 0
+                },
+                {
+                  "variant": "off",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "semver_less_or_equalto",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1675259356568,
+        "targeting": {
+          "default": "off",
+          "seed": -1053389887,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1068038034,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "less than or equal to semver",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "LESS_THAN_OR_EQUAL_TO_SEMVER",
+                  "attribute": "version",
+                  "data": {
+                    "value": "1.22.9"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 0
+                },
+                {
+                  "variant": "off",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_with_unsupported_matcher",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1675259356568,
+        "targeting": {
+          "default": "off",
+          "seed": -1053389887,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1068038034,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "in segment my_custom_segment",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 0
+                },
+                {
+                  "variant": "off",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "UNSUPPORTED_MATCHER",
+                  "data": {
+                    "value": "ignored data"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_equal_to_set",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1457552620999,
+        "targeting": {
+          "default": "off",
+          "seed": -1471112100,
+          "conditions": [
+            {
+              "label": "equal to set [read, write]",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "EQUAL_TO_SET",
+                  "attribute": "permissions",
+                  "data": {
+                    "values": [
+                      "read",
+                      "write"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_contains_any_of_set",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1457552620999,
+        "targeting": {
+          "default": "off",
+          "seed": -1471112200,
+          "conditions": [
+            {
+              "label": "contains any of set [admin, write]",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "CONTAINS_ANY_OF_SET",
+                  "attribute": "permissions",
+                  "data": {
+                    "values": [
+                      "admin",
+                      "write"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_contains_all_of_set",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1457552620999,
+        "targeting": {
+          "default": "off",
+          "seed": -1471112300,
+          "conditions": [
+            {
+              "label": "contains all of set [read, write]",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "CONTAINS_ALL_OF_SET",
+                  "attribute": "permissions",
+                  "data": {
+                    "values": [
+                      "read",
+                      "write"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_part_of_set",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1457552620999,
+        "targeting": {
+          "default": "off",
+          "seed": -1471112400,
+          "conditions": [
+            {
+              "label": "part of set [read, write, execute]",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "PART_OF_SET",
+                  "attribute": "permissions",
+                  "data": {
+                    "values": [
+                      "read",
+                      "write",
+                      "execute"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_starts_with",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1457552620999,
+        "targeting": {
+          "default": "off",
+          "seed": -1471112500,
+          "conditions": [
+            {
+              "label": "starts with [admin, test]",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "STARTS_WITH",
+                  "attribute": "email",
+                  "data": {
+                    "values": [
+                      "admin",
+                      "test"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_ends_with",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1457552620999,
+        "targeting": {
+          "default": "off",
+          "seed": -1471112600,
+          "conditions": [
+            {
+              "label": "ends with [@split.io, @test.com]",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ENDS_WITH",
+                  "attribute": "email",
+                  "data": {
+                    "values": [
+                      "@split.io",
+                      "@test.com"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_contains_string",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1457552620999,
+        "targeting": {
+          "default": "off",
+          "seed": -1471112700,
+          "conditions": [
+            {
+              "label": "contains string [chrome, firefox]",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "CONTAINS_STRING",
+                  "attribute": "user_agent",
+                  "data": {
+                    "values": [
+                      "chrome",
+                      "firefox"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_matches_string",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1457552620999,
+        "targeting": {
+          "default": "off",
+          "seed": -1471112800,
+          "conditions": [
+            {
+              "label": "matches string ^/api/v[0-9]+/",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "MATCHES_STRING",
+                  "attribute": "path",
+                  "data": {
+                    "value": "^/api/v[0-9]+/"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "config_equal_to_boolean",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1457552620999,
+        "targeting": {
+          "default": "off",
+          "seed": -1471112900,
+          "conditions": [
+            {
+              "label": "equal to boolean true",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                },
+                {
+                  "variant": "off",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "EQUAL_TO_BOOLEAN",
+                  "attribute": "premium",
+                  "data": {
+                    "value": true
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "rbs_test_config",
+        "variants": {
+          "v1": {},
+          "v2": {}
+        },
+        "changeNumber": 10,
+        "targeting": {
+          "default": "v3",
+          "seed": -286617921,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1828377380,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "in rule based segment test_rule_based_segment",
+              "partitions": [
+                {
+                  "variant": "v1",
+                  "size": 100
+                },
+                {
+                  "variant": "v2",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "IN_RULE_BASED_SEGMENT",
+                  "data": {
+                    "value": "test_rule_based_segment"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "v1",
+                  "size": 0
+                },
+                {
+                  "variant": "v2",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "rbs_test_config_negated",
+        "variants": {
+          "v1": {},
+          "v2": {},
+          "v3": {}
+        },
+        "changeNumber": 10,
+        "targeting": {
+          "default": "v3",
+          "seed": -286617921,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1828377380,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "not in rule based segment test_rule_based_segment",
+              "partitions": [
+                {
+                  "variant": "v1",
+                  "size": 100
+                },
+                {
+                  "variant": "v2",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "IN_RULE_BASED_SEGMENT",
+                  "negate": true,
+                  "data": {
+                    "value": "test_rule_based_segment"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "v1",
+                  "size": 0
+                },
+                {
+                  "variant": "v2",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

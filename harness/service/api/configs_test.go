@@ -1,0 +1,600 @@
+package api
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/splitio/go-configs-client/harness/auth"
+	"github.com/splitio/go-split-commons/v9/conf"
+	"github.com/splitio/go-split-commons/v9/dtos"
+	"github.com/splitio/go-split-commons/v9/service"
+	"github.com/splitio/go-toolkit/v5/logging"
+)
+
+// mockAuthProvider is a simple mock for testing
+type mockAuthProvider struct {
+	credential *auth.JwtCredential
+	err        error
+}
+
+func (m *mockAuthProvider) Credential() (*auth.JwtCredential, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	if m.credential == nil {
+		// Return a default valid credential
+		return &auth.JwtCredential{
+			Token:            "test-jwt-token",
+			ExpiresAt:        time.Now().Unix() + 3600,
+			PushEnabled:      false,
+			ConnDelaySeconds: 60,
+		}, nil
+	}
+	return m.credential, nil
+}
+
+func (m *mockAuthProvider) Invalidate() {
+	// No-op for mock
+}
+
+func (m *mockAuthProvider) Stop() {
+	// No-op for mock
+}
+
+func TestHTTPConfigsFetcherFetch(t *testing.T) {
+	logger := logging.NewLogger(nil)
+
+	t.Run("successfully fetches and converts configs", func(t *testing.T) {
+		// Mock server
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Verify request
+			if r.Method != "GET" {
+				t.Errorf("expected GET request, got %s", r.Method)
+			}
+
+			if r.Header.Get("Authorization") != "Bearer test-jwt-token" {
+				t.Errorf("unexpected Authorization header: %s", r.Header.Get("Authorization"))
+			}
+
+			// Return mock response
+			response := `{
+				"configs": {
+					"updated": [
+						{
+							"identifier": "test-config",
+							"changeNumber": 1234567890,
+							"default": "off",
+							"variants": {
+								"on": {"color": "blue"},
+								"off": {"color": "red"}
+							}
+						}
+					],
+					"since": 0,
+					"till": 1234567890
+				}
+			}`
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		// Create fetcher
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "go-configs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		// Create request params
+		params := service.MakeFlagRequestParams().WithChangeNumber(0)
+
+		// Fetch configs
+		result, err := fetcher.Fetch(params)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Verify result
+		if result == nil {
+			t.Fatal("expected non-nil result")
+		}
+
+		splits := result.FeatureFlags()
+		if len(splits) != 1 {
+			t.Fatalf("expected 1 split, got %d", len(splits))
+		}
+
+		split := splits[0]
+		if split.Name != "test-config" {
+			t.Errorf("expected name 'test-config', got '%s'", split.Name)
+		}
+
+		if split.DefaultTreatment != "off" {
+			t.Errorf("expected default treatment 'off', got '%s'", split.DefaultTreatment)
+		}
+
+		if len(split.Configurations) != 2 {
+			t.Errorf("expected 2 configurations, got %d", len(split.Configurations))
+		}
+
+		if result.FFSince() != 0 {
+			t.Errorf("expected since 0, got %d", result.FFSince())
+		}
+
+		if result.FFTill() != 1234567890 {
+			t.Errorf("expected till 1234567890, got %d", result.FFTill())
+		}
+	})
+
+	t.Run("handles API error response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			io.WriteString(w, "Internal Server Error")
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "go-configs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		params := service.MakeFlagRequestParams().WithChangeNumber(0)
+		_, err := fetcher.Fetch(params)
+		if err == nil {
+			t.Error("expected error for non-200 status")
+		}
+	})
+
+	t.Run("handles invalid JSON response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, "{invalid json}")
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "go-configs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		params := service.MakeFlagRequestParams().WithChangeNumber(0)
+		_, err := fetcher.Fetch(params)
+		if err == nil {
+			t.Error("expected error for invalid JSON")
+		}
+	})
+
+	t.Run("handles empty configs response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			response := `{
+				"configs": {
+					"updated": [],
+					"since": 0,
+					"till": 1111111111
+				}
+			}`
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "go-configs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		params := service.MakeFlagRequestParams().WithChangeNumber(0)
+		result, err := fetcher.Fetch(params)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if len(result.FeatureFlags()) != 0 {
+			t.Errorf("expected 0 splits, got %d", len(result.FeatureFlags()))
+		}
+
+		if result.FFTill() != 1111111111 {
+			t.Errorf("expected till 1111111111, got %d", result.FFTill())
+		}
+	})
+
+	t.Run("continues processing on individual config conversion error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			response := `{
+				"configs": {
+					"updated": [
+						{
+							"identifier": "valid-config",
+							"changeNumber": 1234567890,
+							"default": "off",
+							"variants": {
+								"on": {},
+								"off": {}
+							}
+						},
+						{
+							"identifier": "",
+							"changeNumber": 1234567890,
+							"default": "off",
+							"variants": {}
+						}
+					],
+					"since": 0,
+					"till": 1234567890
+				}
+			}`
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "go-configs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		params := service.MakeFlagRequestParams().WithChangeNumber(0)
+		result, err := fetcher.Fetch(params)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Should have successfully converted the valid config
+		splits := result.FeatureFlags()
+		if len(splits) != 1 {
+			t.Errorf("expected 1 split, got %d", len(splits))
+		}
+
+		if splits[0].Name != "valid-config" {
+			t.Errorf("expected name 'valid-config', got '%s'", splits[0].Name)
+		}
+	})
+
+	t.Run("handles nil fetchOptions", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			response := `{
+				"configs": {
+					"updated": [],
+					"since": 0,
+					"till": 1111111111
+				}
+			}`
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "go-configs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		// Pass nil fetchOptions
+		result, err := fetcher.Fetch(nil)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if result == nil {
+			t.Fatal("expected non-nil result")
+		}
+	})
+}
+
+func TestHTTPConfigsFetcherIsProxy(t *testing.T) {
+	logger := logging.NewLogger(nil)
+	cfg := conf.AdvancedConfig{
+		SdkURL: "https://sdk.split.io",
+	}
+	metadata := dtos.Metadata{
+		SDKVersion: "go-configs-1.0.0",
+	}
+	mockAuth := &mockAuthProvider{}
+	fetcher := NewHTTPConfigsFetcher(
+		"test-api-key",
+		cfg,
+		logger,
+		metadata,
+		mockAuth,
+	)
+
+	if fetcher.IsProxy() {
+		t.Error("expected IsProxy to return false")
+	}
+}
+
+func TestConfigsDefinitionsResponse(t *testing.T) {
+	t.Run("implements FFResponse interface correctly", func(t *testing.T) {
+		response := &ConfigsDefinitionResponse{
+			definitions:       []dtos.SplitDTO{},
+			ruleBasedSegments: []dtos.RuleBasedSegmentDTO{},
+			since:             100,
+			till:              200,
+			rbSince:           0,
+			rbTill:            0,
+		}
+
+		if !response.NeedsAnotherFetch() {
+			t.Error("expected NeedsAnotherFetch to return true (breaks fetch loop)")
+		}
+
+		if response.FFSince() != 100 {
+			t.Errorf("expected FFSince 100, got %d", response.FFSince())
+		}
+
+		if response.FFTill() != 200 {
+			t.Errorf("expected FFTill 200, got %d", response.FFTill())
+		}
+
+		if response.RBSince() != 0 {
+			t.Errorf("expected RBSince 0, got %d", response.RBSince())
+		}
+
+		if response.RBTill() != 0 {
+			t.Errorf("expected RBTill 0, got %d", response.RBTill())
+		}
+
+		if response.RuleBasedSegments() == nil {
+			t.Error("expected non-nil RuleBasedSegments")
+		}
+
+		if response.FeatureFlags() == nil {
+			t.Error("expected non-nil FeatureFlags")
+		}
+	})
+
+	t.Run("handles removed configs correctly", func(t *testing.T) {
+		logger := logging.NewLogger(nil)
+
+		// Mock server that returns configs with removed list
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" {
+				t.Errorf("expected GET request, got %s", r.Method)
+			}
+
+			response := `{
+				"configs": {
+					"type": "configs",
+					"updated": [
+						{
+							"identifier": "active_config",
+							"variants": {
+								"v1": {"color": "blue"}
+							},
+							"default": "v1",
+							"changeNumber": 100
+						}
+					],
+					"removed": ["archived_config_1", "archived_config_2"],
+					"since": 50,
+					"till": 100
+				}
+			}`
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "go-configs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		fetchOptions := service.MakeFlagRequestParams().WithChangeNumber(50)
+		result, err := fetcher.Fetch(fetchOptions)
+
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		definitions := result.FeatureFlags()
+
+		// Should have 3 definitions total: 1 active + 2 archived
+		if len(definitions) != 3 {
+			t.Fatalf("expected 3 definitions (1 active + 2 archived), got %d", len(definitions))
+		}
+
+		// Verify active config
+		activeFound := false
+		archivedCount := 0
+		archivedNames := make(map[string]bool)
+
+		for _, def := range definitions {
+			if def.Name == "active_config" {
+				activeFound = true
+				if def.Status != "ACTIVE" {
+					t.Errorf("expected active_config to have status ACTIVE, got %s", def.Status)
+				}
+			} else if def.Status == "ARCHIVED" {
+				archivedCount++
+				archivedNames[def.Name] = true
+			}
+		}
+
+		if !activeFound {
+			t.Error("active_config not found in definitions")
+		}
+
+		if archivedCount != 2 {
+			t.Errorf("expected 2 archived configs, got %d", archivedCount)
+		}
+
+		if !archivedNames["archived_config_1"] {
+			t.Error("archived_config_1 not found in archived definitions")
+		}
+
+		if !archivedNames["archived_config_2"] {
+			t.Error("archived_config_2 not found in archived definitions")
+		}
+
+		// Verify till/since
+		if result.FFTill() != 100 {
+			t.Errorf("expected till 100, got %d", result.FFTill())
+		}
+
+		if result.FFSince() != 50 {
+			t.Errorf("expected since 50, got %d", result.FFSince())
+		}
+	})
+
+	t.Run("does not include spec version in URL", func(t *testing.T) {
+		logger := logging.NewLogger(nil)
+
+		// Mock server that verifies URL query parameters
+		var receivedURL string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			receivedURL = r.URL.String()
+
+			// Verify path includes /api/v1/configs
+			if !strings.Contains(r.URL.Path, "/api/v1/configs") {
+				t.Errorf("URL path should contain '/api/v1/configs', got: %s", r.URL.Path)
+			}
+
+			// Verify spec version is NOT in query params
+			if r.URL.Query().Get("s") != "" {
+				t.Errorf("URL should not contain 's' (spec version) parameter, got: %s", receivedURL)
+			}
+
+			// Verify required params ARE present
+			if r.URL.Query().Get("since") == "" {
+				t.Error("URL should contain 'since' parameter")
+			}
+
+			if r.URL.Query().Get("rbSince") == "" {
+				t.Error("URL should contain 'rbSince' parameter")
+			}
+
+			response := `{
+				"configs": {
+					"type": "configs",
+					"updated": [],
+					"removed": [],
+					"since": -1,
+					"till": 0
+				}
+			}`
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "go-configs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		fetchOptions := service.MakeFlagRequestParams().WithChangeNumber(-1)
+		_, err := fetcher.Fetch(fetchOptions)
+
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Verify the URL format
+		if receivedURL == "" {
+			t.Error("no request was made to the server")
+		}
+
+		// Additional check: URL should not contain "s="
+		if strings.Contains(receivedURL, "s=") {
+			t.Errorf("URL should not contain 's=' parameter, got: %s", receivedURL)
+		}
+
+		t.Logf("Received URL: %s", receivedURL)
+	})
+}

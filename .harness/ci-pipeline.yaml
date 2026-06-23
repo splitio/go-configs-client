@@ -1,0 +1,146 @@
+pipeline:
+  name: CI Pipeline
+  identifier: ci_pipeline
+  projectIdentifier: Harness_Fme_Configs
+  orgIdentifier: PROD
+  tags: {}
+  stages:
+    - stage:
+        name: Test and Lint
+        identifier: test_and_lint
+        type: CI
+        spec:
+          cloneCodebase: true
+          execution:
+            steps:
+              - step:
+                  type: Run
+                  name: Setup Go Environment
+                  identifier: setup_go
+                  spec:
+                    connectorRef: account.harnessImage
+                    image: golang:1.22.5
+                    shell: Sh
+                    command: |
+                      # Go 1.22.5 should be available in the container
+                      go version
+              - step:
+                  type: Run
+                  name: Checkout go-split-commons
+                  identifier: checkout_commons
+                  spec:
+                    connectorRef: account.harnessImage
+                    image: golang:1.22.5
+                    shell: Sh
+                    command: |
+                      # Clone the specific commit of go-split-commons
+                      git clone https://github.com/splitio/go-split-commons.git
+                      cd go-split-commons
+                      git checkout e6e0983
+                      cd ..
+              - step:
+                  type: Run
+                  name: Update go.mod
+                  identifier: update_gomod
+                  spec:
+                    connectorRef: account.harnessImage
+                    image: golang:1.22.5
+                    shell: Sh
+                    command: |
+                      # Update replace directive to use checked out repo
+                      sed -i 's|replace github.com/splitio/go-split-commons/v9 => .*|replace github.com/splitio/go-split-commons/v9 => ./go-split-commons|' go.mod
+              - step:
+                  type: Run
+                  name: Go mod tidy
+                  identifier: go_mod_tidy
+                  spec:
+                    connectorRef: account.harnessImage
+                    image: golang:1.22.5
+                    shell: Sh
+                    command: |
+                      go mod tidy
+              - parallel:
+                  - step:
+                      type: Run
+                      name: Run Tests
+                      identifier: run_tests
+                      spec:
+                        connectorRef: account.harnessImage
+                        image: golang:1.22.5
+                        shell: Sh
+                        command: |
+                          go test -coverprofile=coverage.out -count=1 -race ./...
+                  - step:
+                      type: Run
+                      name: Run Linters
+                      identifier: run_linters
+                      spec:
+                        connectorRef: account.harnessImage
+                        image: golang:1.22.5
+                        shell: Sh
+                        command: |
+                          # Install golangci-lint if not available
+                          which golangci-lint || curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin
+                          golangci-lint run --timeout=5m
+              - step:
+                  type: Run
+                  name: Extract Version
+                  identifier: extract_version
+                  spec:
+                    connectorRef: account.harnessImage
+                    image: golang:1.22.5
+                    shell: Sh
+                    command: |
+                      VERSION=$(cat harness/version.go | grep 'Version =' | awk '{print $4}' | tr -d '"')
+                      echo "VERSION=$VERSION"
+                      export VERSION
+              - step:
+                  type: Run
+                  name: SonarQube Scan
+                  identifier: sonarqube_scan
+                  spec:
+                    connectorRef: account.harnessImage
+                    image: golang:1.22.5
+                    shell: Sh
+                    command: |
+                      # SonarQube scan
+                      # Requires SONAR_TOKEN and SONAR_HOST_URL to be set as secrets
+                      if [ -n "$SONAR_TOKEN" ]; then
+                        VERSION=$(cat harness/version.go | grep 'Version =' | awk '{print $4}' | tr -d '"')
+
+                        # Install sonar-scanner if needed
+                        which sonar-scanner || {
+                          wget -q https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-5.0.1.3006-linux.zip
+                          unzip -q sonar-scanner-cli-5.0.1.3006-linux.zip
+                          export PATH=$PWD/sonar-scanner-5.0.1.3006-linux/bin:$PATH
+                        }
+
+                        sonar-scanner \
+                          -Dsonar.host.url=$SONAR_HOST_URL \
+                          -Dsonar.login=$SONAR_TOKEN \
+                          -Dsonar.projectVersion=$VERSION
+                      else
+                        echo "Skipping SonarQube scan - SONAR_TOKEN not configured"
+                      fi
+                  when:
+                    stageStatus: Success
+          platform:
+            os: Linux
+            arch: Amd64
+          runtime:
+            type: Cloud
+            spec: {}
+          sharedPaths:
+            - /root/go
+          caching:
+            enabled: true
+            paths:
+              - /root/go/pkg/mod
+  properties:
+    ci:
+      codebase:
+        repoName: go-configs-client
+        build:
+          type: branch
+          spec:
+            branch: <+trigger.branch>
