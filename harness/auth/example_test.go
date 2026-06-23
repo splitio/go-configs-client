@@ -9,8 +9,8 @@ import (
 	"github.com/splitio/go-toolkit/v5/logging"
 )
 
-// ExampleBasicUsage demonstrates basic usage of the auth package
-func ExampleBasicUsage() {
+// ExampleNewAuthProvider demonstrates basic usage of the auth package
+func ExampleNewAuthProvider() {
 	// Setup logger
 	logger := logging.NewLogger(nil)
 
@@ -41,8 +41,8 @@ func ExampleBasicUsage() {
 	// Output is non-deterministic due to network call
 }
 
-// ExampleHttpClientIntegration shows how to use JWT with HTTP requests
-func ExampleHttpClientIntegration() {
+// ExampleNewHTTPCredentialFetcher shows how to use JWT with HTTP requests
+func ExampleNewHTTPCredentialFetcher() {
 	logger := logging.NewLogger(nil)
 	storage := auth.NewInMemoryCredentialStorage()
 	listener := auth.NewLoggingAuthListener(logger)
@@ -100,8 +100,8 @@ func ExampleHttpClientIntegration() {
 	fmt.Println("Request completed with status:", resp.StatusCode)
 }
 
-// ExampleCustomListener shows how to implement a custom listener
-func ExampleCustomListener() {
+// ExampleAuthListener shows how to implement a custom listener
+func ExampleAuthListener() {
 	// Custom listener that tracks metrics
 	type MetricsListener struct {
 		fetchCount   int
@@ -135,8 +135,8 @@ func ExampleCustomListener() {
 	// Output: Custom listener configured
 }
 
-// ExampleConcurrentAccess demonstrates thread-safe concurrent access
-func ExampleConcurrentAccess() {
+// ExampleNewInMemoryCredentialStorage demonstrates thread-safe concurrent access
+func ExampleNewInMemoryCredentialStorage() {
 	logger := logging.NewLogger(nil)
 	storage := auth.NewInMemoryCredentialStorage()
 	fetcher := auth.NewHTTPCredentialFetcher(auth.HTTPCredentialFetcherConfig{

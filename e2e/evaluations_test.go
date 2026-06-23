@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/splitio/go-configs-client/harness/client"
-	"github.com/splitio/go-configs-client/harness/config"
+	"github.com/splitio/go-configs-client/harness/settings"
 )
 
 // TestEvaluations runs the full e2e test suite using evaluations.configs.json and evaluations.expected-configs.csv
@@ -22,7 +22,7 @@ func TestEvaluations(t *testing.T) {
 	defer server.Close()
 
 	// Create client
-	cfg := config.Default()
+	cfg := settings.Default()
 	cfg.Advanced.ConfigsURL = server.URL
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL
@@ -84,7 +84,7 @@ func TestTrafficAllocation(t *testing.T) {
 	defer server.Close()
 
 	// Create client
-	cfg := config.Default()
+	cfg := settings.Default()
 	cfg.Advanced.ConfigsURL = server.URL
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL

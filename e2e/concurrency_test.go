@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/splitio/go-configs-client/harness/client"
-	"github.com/splitio/go-configs-client/harness/config"
+	"github.com/splitio/go-configs-client/harness/settings"
 )
 
 // TestConcurrentEvaluations verifies thread-safety of GetConfig under concurrent load
@@ -18,7 +18,7 @@ func TestConcurrentEvaluations(t *testing.T) {
 	defer server.Close()
 
 	// Create client
-	cfg := config.Default()
+	cfg := settings.Default()
 	cfg.Advanced.ConfigsURL = server.URL
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL
@@ -182,7 +182,7 @@ func TestConcurrentClientLifecycle(t *testing.T) {
 	defer server.Close()
 
 	t.Run("GetConfigDuringInitialization", func(t *testing.T) {
-		cfg := config.Default()
+		cfg := settings.Default()
 		cfg.Advanced.ConfigsURL = server.URL
 		cfg.Advanced.AuthServiceURL = server.URL
 		cfg.Advanced.EventsURL = server.URL
@@ -223,7 +223,7 @@ func TestConcurrentClientLifecycle(t *testing.T) {
 	})
 
 	t.Run("IsReadyDuringOperations", func(t *testing.T) {
-		cfg := config.Default()
+		cfg := settings.Default()
 		cfg.Advanced.ConfigsURL = server.URL
 		cfg.Advanced.AuthServiceURL = server.URL
 		cfg.Advanced.EventsURL = server.URL
@@ -288,7 +288,7 @@ func TestRaceConditions(t *testing.T) {
 	server := setupMockServer(t, "testdata/evaluations.configs.json")
 	defer server.Close()
 
-	cfg := config.Default()
+	cfg := settings.Default()
 	cfg.Advanced.ConfigsURL = server.URL
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL

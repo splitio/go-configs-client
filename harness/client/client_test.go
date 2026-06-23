@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/splitio/go-configs-client/harness/config"
+	"github.com/splitio/go-configs-client/harness/settings"
 	"github.com/splitio/go-split-commons/v9/dtos"
 	"github.com/splitio/go-split-commons/v9/engine/evaluator"
 	"github.com/splitio/go-split-commons/v9/flagsets"
@@ -30,10 +30,10 @@ func (m *mockEvaluator) EvaluateFeatureByFlagSets(matchingKey string, bucketingK
 }
 
 // Helper to create a test client with the given status
-func createTestClient(ready bool, cfg *config.ConfigsClientSettings, logger logging.LoggerInterface, eval evaluator.Interface) *ConfigsClientImpl {
+func createTestClient(ready bool, cfg *settings.ConfigsClientSettings, logger logging.LoggerInterface, eval evaluator.Interface) *ConfigsClientImpl {
 	if cfg == nil {
-		cfg = &config.ConfigsClientSettings{
-			Advanced: config.AdvancedConfig{},
+		cfg = &settings.ConfigsClientSettings{
+			Advanced: settings.AdvancedConfig{},
 		}
 	}
 
@@ -293,10 +293,10 @@ func TestGetConfigFallbackConfigs(t *testing.T) {
 			result: nil, // Force fallback
 		}
 
-		cfg := &config.ConfigsClientSettings{
-			Advanced: config.AdvancedConfig{
-				FallbackConfigs: &config.FallbackConfigs{
-					ByName: map[string]config.FallbackConfig{
+		cfg := &settings.ConfigsClientSettings{
+			Advanced: settings.AdvancedConfig{
+				FallbackConfigs: &settings.FallbackConfigs{
+					ByName: map[string]settings.FallbackConfig{
 						"test-config": {
 							Variant: "fallback_treatment",
 							Value:   map[string]interface{}{"fallback": "true"},
@@ -331,10 +331,10 @@ func TestGetConfigFallbackConfigs(t *testing.T) {
 			result: nil, // Force fallback
 		}
 
-		cfg := &config.ConfigsClientSettings{
-			Advanced: config.AdvancedConfig{
-				FallbackConfigs: &config.FallbackConfigs{
-					Global: &config.FallbackConfig{
+		cfg := &settings.ConfigsClientSettings{
+			Advanced: settings.AdvancedConfig{
+				FallbackConfigs: &settings.FallbackConfigs{
+					Global: &settings.FallbackConfig{
 						Variant: "global_fallback",
 						Value:   map[string]interface{}{"global": "true"},
 					},
@@ -367,10 +367,10 @@ func TestGetConfigFallbackConfigs(t *testing.T) {
 			result: nil, // Force fallback
 		}
 
-		cfg := &config.ConfigsClientSettings{
-			Advanced: config.AdvancedConfig{
-				FallbackConfigs: &config.FallbackConfigs{
-					ByName: map[string]config.FallbackConfig{
+		cfg := &settings.ConfigsClientSettings{
+			Advanced: settings.AdvancedConfig{
+				FallbackConfigs: &settings.FallbackConfigs{
+					ByName: map[string]settings.FallbackConfig{
 						"my-config": {
 							Variant: "custom_variant",
 							Value: map[string]interface{}{
@@ -412,10 +412,10 @@ func TestGetConfigFallbackConfigs(t *testing.T) {
 			result: nil, // Force fallback
 		}
 
-		cfg := &config.ConfigsClientSettings{
-			Advanced: config.AdvancedConfig{
-				FallbackConfigs: &config.FallbackConfigs{
-					Global: &config.FallbackConfig{
+		cfg := &settings.ConfigsClientSettings{
+			Advanced: settings.AdvancedConfig{
+				FallbackConfigs: &settings.FallbackConfigs{
+					Global: &settings.FallbackConfig{
 						Variant: "global_variant",
 						Value: map[string]interface{}{
 							"default": "fallback",
@@ -450,8 +450,8 @@ func TestGetConfigFallbackConfigs(t *testing.T) {
 			result: nil, // Force fallback
 		}
 
-		cfg := &config.ConfigsClientSettings{
-			Advanced: config.AdvancedConfig{
+		cfg := &settings.ConfigsClientSettings{
+			Advanced: settings.AdvancedConfig{
 				FallbackConfigs: nil, // No fallback configured
 			},
 		}
@@ -655,16 +655,16 @@ func (m *mockTelemetryStorage) RecordSessionLength(sessionLength int64) {
 	m.sessionLength = sessionLength
 }
 
-func (m *mockTelemetryStorage) AddTag(tag string)                                      {}
-func (m *mockTelemetryStorage) RecordImpressionsStats(dataType int, count int64)       {}
-func (m *mockTelemetryStorage) RecordEventsStats(dataType int, count int64)            {}
-func (m *mockTelemetryStorage) RecordSuccessfulSync(resource int, when time.Time)      {}
-func (m *mockTelemetryStorage) RecordSyncError(resource int, status int)               {}
-func (m *mockTelemetryStorage) RecordSyncLatency(resource int, latency time.Duration)  {}
-func (m *mockTelemetryStorage) RecordAuthRejections()                                  {}
-func (m *mockTelemetryStorage) RecordTokenRefreshes()                                  {}
+func (m *mockTelemetryStorage) AddTag(tag string)                                        {}
+func (m *mockTelemetryStorage) RecordImpressionsStats(dataType int, count int64)         {}
+func (m *mockTelemetryStorage) RecordEventsStats(dataType int, count int64)              {}
+func (m *mockTelemetryStorage) RecordSuccessfulSync(resource int, when time.Time)        {}
+func (m *mockTelemetryStorage) RecordSyncError(resource int, status int)                 {}
+func (m *mockTelemetryStorage) RecordSyncLatency(resource int, latency time.Duration)    {}
+func (m *mockTelemetryStorage) RecordAuthRejections()                                    {}
+func (m *mockTelemetryStorage) RecordTokenRefreshes()                                    {}
 func (m *mockTelemetryStorage) RecordStreamingEvent(streamingEvent *dtos.StreamingEvent) {}
-func (m *mockTelemetryStorage) RecordUpdatesFromSSE(updateType int)                    {}
+func (m *mockTelemetryStorage) RecordUpdatesFromSSE(updateType int)                      {}
 
 func TestDestroy(t *testing.T) {
 	logger := logging.NewLogger(nil)
@@ -1203,10 +1203,10 @@ func TestGetConfigAfterDestroy(t *testing.T) {
 		}
 
 		// Create client with fallback configs to verify control is returned instead
-		cfg := &config.ConfigsClientSettings{
-			Advanced: config.AdvancedConfig{
-				FallbackConfigs: &config.FallbackConfigs{
-					ByName: map[string]config.FallbackConfig{
+		cfg := &settings.ConfigsClientSettings{
+			Advanced: settings.AdvancedConfig{
+				FallbackConfigs: &settings.FallbackConfigs{
+					ByName: map[string]settings.FallbackConfig{
 						"test-config": {
 							Variant: "fallback_variant",
 							Value: map[string]interface{}{

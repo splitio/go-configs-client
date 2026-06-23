@@ -1,5 +1,5 @@
-// Package conf contains configuration structures used to setup the SDK
-package config
+// Package settings contains configuration structures used to setup the SDK
+package settings
 
 import (
 	"encoding/json"

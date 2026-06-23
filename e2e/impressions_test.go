@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/splitio/go-configs-client/harness/client"
-	"github.com/splitio/go-configs-client/harness/config"
+	"github.com/splitio/go-configs-client/harness/settings"
 )
 
 // TestImpressionModesBasic verifies that SDK works with impressions
@@ -14,7 +14,7 @@ func TestImpressionModesBasic(t *testing.T) {
 	server := setupMockServer(t, "testdata/evaluations.configs.json")
 	defer server.Close()
 
-	cfg := config.Default()
+	cfg := settings.Default()
 	cfg.Advanced.ConfigsURL = server.URL
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL
@@ -57,7 +57,7 @@ func TestImpressionDataGeneration(t *testing.T) {
 	server := setupMockServer(t, "testdata/evaluations.configs.json")
 	defer server.Close()
 
-	cfg := config.Default()
+	cfg := settings.Default()
 	cfg.Advanced.ConfigsURL = server.URL
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL
@@ -156,7 +156,7 @@ func TestImpressionConcurrency(t *testing.T) {
 	server := setupMockServer(t, "testdata/evaluations.configs.json")
 	defer server.Close()
 
-	cfg := config.Default()
+	cfg := settings.Default()
 	cfg.Advanced.ConfigsURL = server.URL
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL
@@ -216,7 +216,7 @@ func TestImpressionNonExistentConfig(t *testing.T) {
 	server := setupMockServer(t, "testdata/evaluations.configs.json")
 	defer server.Close()
 
-	cfg := config.Default()
+	cfg := settings.Default()
 	cfg.Advanced.ConfigsURL = server.URL
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL

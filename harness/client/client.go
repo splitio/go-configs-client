@@ -11,7 +11,7 @@ import (
 
 	"github.com/splitio/go-configs-client/harness"
 	"github.com/splitio/go-configs-client/harness/auth"
-	"github.com/splitio/go-configs-client/harness/config"
+	"github.com/splitio/go-configs-client/harness/settings"
 	configAPI "github.com/splitio/go-configs-client/harness/service/api"
 	"github.com/splitio/go-split-commons/v9/conf"
 	"github.com/splitio/go-split-commons/v9/dtos"
@@ -93,7 +93,7 @@ type ConfigsClientImpl struct {
 	readinessSubscriptors map[int]chan int
 	operationMode         string
 	mutex                 sync.Mutex
-	cfg                   *config.ConfigsClientSettings
+	cfg                   *settings.ConfigsClientSettings
 	syncManager           synchronizer.Manager
 	telemetrySync         telemetry.TelemetrySynchronizer
 	impressionManager     provisional.ImpressionManager
@@ -131,7 +131,7 @@ type EvaluationOptions struct {
 }
 
 // NewClient creates a new ConfigsClient instance
-func NewClient(apikey string, cfg *config.ConfigsClientSettings) (ConfigsClient, error) {
+func NewClient(apikey string, cfg *settings.ConfigsClientSettings) (ConfigsClient, error) {
 	// Validate user-provided configuration
 	if err := validateUserConfig(cfg); err != nil {
 		return nil, err
@@ -141,7 +141,7 @@ func NewClient(apikey string, cfg *config.ConfigsClientSettings) (ConfigsClient,
 	logger := setupLogger(cfg)
 
 	// MS1: Internal values - always set these, never from user config
-	operationMode := config.InMemoryStandAlone
+	operationMode := settings.InMemoryStandAlone
 	impressionsMode := conf.ImpressionsModeDebug
 	ipAddress := ""          // MS1: IP addresses not sent
 	instanceName := ""       // MS1: Instance name not sent
@@ -156,7 +156,7 @@ func NewClient(apikey string, cfg *config.ConfigsClientSettings) (ConfigsClient,
 
 	// Validate operation mode (internal check)
 	switch operationMode {
-	case config.InMemoryStandAlone:
+	case settings.InMemoryStandAlone:
 		return setupInMemoryClient(apikey, cfg, logger, metadata, impressionsMode, labelsEnabled)
 	default:
 		return nil, fmt.Errorf("Invalid operation mode \"%s\"", operationMode)
@@ -165,13 +165,13 @@ func NewClient(apikey string, cfg *config.ConfigsClientSettings) (ConfigsClient,
 
 func setupInMemoryClient(
 	apikey string,
-	cfg *config.ConfigsClientSettings,
+	cfg *settings.ConfigsClientSettings,
 	logger logging.LoggerInterface,
 	metadata dtos.Metadata,
 	impressionsMode string,
 	labelsEnabled bool,
 ) (ConfigsClient, error) {
-	advanced, warnings := config.NormalizeSDKConf(cfg.Advanced)
+	advanced, warnings := settings.NormalizeSDKConf(cfg.Advanced)
 	// Configs API does not use spec versioning (no "s=X.X" query param)
 	advanced.AuthSpecVersion = specs.FLAG_V1_3 // Auth still uses v1.3 for rbSince support
 	advanced.FlagsSpecVersion = ""             // Empty = no spec version in URL
@@ -204,8 +204,8 @@ func setupInMemoryClient(
 	fallbackCalculator := createFallbackTreatmentCalculator(&cfg.Advanced, logger)
 
 	// MS1: Get internal matcher rules (not user-configurable)
-	featureFlagRules := config.GetFeatureFlagRules()
-	ruleBasedSegmentRules := config.GetRuleBasedSegmentRules()
+	featureFlagRules := settings.GetFeatureFlagRules()
+	ruleBasedSegmentRules := settings.GetRuleBasedSegmentRules()
 
 	// Create evaluator (nil for large segment storage - not needed for configs)
 	eval := evaluator.NewEvaluator(
@@ -299,7 +299,7 @@ func setupInMemoryClient(
 		cfg:                   cfg,
 		logger:                logger,
 		evaluator:             eval,
-		operationMode:         config.InMemoryStandAlone,
+		operationMode:         settings.InMemoryStandAlone,
 		storages:              storages,
 		readinessSubscriptors: make(map[int]chan int),
 		syncManager:           syncManager,
@@ -648,11 +648,11 @@ func (c *ConfigsClientImpl) unsubscribe(name int) {
 
 // Helper functions
 
-func setupLogger(cfg *config.ConfigsClientSettings) logging.LoggerInterface {
+func setupLogger(cfg *settings.ConfigsClientSettings) logging.LoggerInterface {
 	return logging.NewLogger(&cfg.LoggerConfig)
 }
 
-func validateUserConfig(cfg *config.ConfigsClientSettings) error {
+func validateUserConfig(cfg *settings.ConfigsClientSettings) error {
 	// Validate BlockUntilReady (readyTimeout)
 	// Must be either -1 (block indefinitely) or >= 1 (block for at least 1 second)
 	if cfg.BlockUntilReady != -1 && cfg.BlockUntilReady < 1 {
@@ -699,12 +699,12 @@ func printWarnings(logger logging.LoggerInterface, errs []error) {
 	}
 }
 
-func createFallbackTreatmentCalculator(advancedConfig *config.AdvancedConfig, logger logging.LoggerInterface) dtos.FallbackTreatmentCalculator {
+func createFallbackTreatmentCalculator(advancedConfig *settings.AdvancedConfig, logger logging.LoggerInterface) dtos.FallbackTreatmentCalculator {
 	var fallbackTreatmentConf *dtos.FallbackTreatmentConfig
 
 	// Use FallbackConfigs if provided
 	if advancedConfig.FallbackConfigs != nil {
-		fallbackTreatmentConf = config.ConvertFallbackConfigsToTreatmentConfig(advancedConfig.FallbackConfigs, logger)
+		fallbackTreatmentConf = settings.ConvertFallbackConfigsToTreatmentConfig(advancedConfig.FallbackConfigs, logger)
 	} else {
 		fallbackTreatmentConf = &dtos.FallbackTreatmentConfig{}
 	}
