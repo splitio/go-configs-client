@@ -33,6 +33,13 @@ type TargetingDTO struct {
 	TrafficAllocation     int                   `json:"trafficAllocation"`
 	TrafficAllocationSeed int64                 `json:"trafficAllocationSeed"`
 	Conditions            []ConfigConditionDTO  `json:"conditions"`
+	Prerequisites         []PrerequisiteDTO     `json:"prerequisites,omitempty"`
+}
+
+// PrerequisiteDTO represents a prerequisite config that must be satisfied.
+type PrerequisiteDTO struct {
+	ConfigIdentifier string   `json:"n"`  // Config identifier (name)
+	Variants         []string `json:"ts"` // Config variants (treatments)
 }
 
 // ConfigConditionDTO represents a targeting condition with type and matchers.

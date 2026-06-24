@@ -31,27 +31,27 @@ func ConvertConfigToDefinition(config ConfigDTO) (*dtos.SplitDTO, error) {
 		return nil, fmt.Errorf("config identifier cannot be empty")
 	}
 
-	if len(config.Variants) == 0 {
-		return nil, fmt.Errorf("config must have at least one variant")
-	}
-
 	// Build the configurations map: variant name → stringified definition
 	configurations := make(map[string]string)
 	treatments := make([]string, 0, len(config.Variants))
 
-	for variantName, definition := range config.Variants {
-		if variantName == "" {
-			return nil, fmt.Errorf("variant name cannot be empty")
-		}
+	// If no variants defined, we'll collect variant from targeting rules later
+	// This allows configs to work like flags (treatments without configurations)
+	if len(config.Variants) > 0 {
+		for variantName, definition := range config.Variants {
+			if variantName == "" {
+				return nil, fmt.Errorf("variant name cannot be empty")
+			}
 
-		treatments = append(treatments, variantName)
+			treatments = append(treatments, variantName)
 
-		// Stringify the variant definition
-		configStr, err := stringifyDefinition(definition)
-		if err != nil {
-			return nil, fmt.Errorf("failed to stringify variant %s: %w", variantName, err)
+			// Stringify the variant definition
+			configStr, err := stringifyDefinition(definition)
+			if err != nil {
+				return nil, fmt.Errorf("failed to stringify variant %s: %w", variantName, err)
+			}
+			configurations[variantName] = configStr
 		}
-		configurations[variantName] = configStr
 	}
 
 	// Convert targeting to conditions
@@ -60,6 +60,7 @@ func ConvertConfigToDefinition(config ConfigDTO) (*dtos.SplitDTO, error) {
 	var trafficAllocation int
 	var trafficAllocationSeed int64
 	var defaultTreatment string
+	var prerequisites []dtos.Prerequisite
 
 	if config.Targeting != nil && len(config.Targeting.Conditions) > 0 {
 		// Use seed, traffic allocation, and default from targeting
@@ -85,6 +86,36 @@ func ConvertConfigToDefinition(config ConfigDTO) (*dtos.SplitDTO, error) {
 				return nil, fmt.Errorf("failed to convert condition: %w", err)
 			}
 			conditions = append(conditions, condition)
+		}
+
+		// Convert prerequisites if present
+		if len(config.Targeting.Prerequisites) > 0 {
+			prerequisites = make([]dtos.Prerequisite, 0, len(config.Targeting.Prerequisites))
+			for _, prereq := range config.Targeting.Prerequisites {
+				prerequisites = append(prerequisites, dtos.Prerequisite{
+					FeatureFlagName: prereq.ConfigIdentifier,
+					Treatments:      prereq.Variants,
+				})
+			}
+		}
+
+		// If no variants were defined, collect variant names from targeting rules
+		// and create empty configurations for them (flag-style behavior)
+		if len(config.Variants) == 0 {
+			treatmentSet := make(map[string]bool)
+			treatmentSet[defaultTreatment] = true
+
+			for _, cond := range config.Targeting.Conditions {
+				for _, part := range cond.Partitions {
+					treatmentSet[part.Variant] = true
+				}
+			}
+
+			// Create empty JSON object "{}" for each treatment
+			for treatment := range treatmentSet {
+				configurations[treatment] = "{}"
+				treatments = append(treatments, treatment)
+			}
 		}
 	} else {
 		// No targeting rules: create an ALL_KEYS condition that returns the default variant
@@ -115,6 +146,7 @@ func ConvertConfigToDefinition(config ConfigDTO) (*dtos.SplitDTO, error) {
 		Sets:                  config.Sets,
 		TrafficAllocation:     trafficAllocation,
 		TrafficAllocationSeed: trafficAllocationSeed,
+		Prerequisites:         prerequisites,
 	}
 
 	return definition, nil

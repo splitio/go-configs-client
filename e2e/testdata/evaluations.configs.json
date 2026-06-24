@@ -1776,6 +1776,93 @@
             }
           ]
         }
+      },
+      {
+        "identifier": "rbs_test_flag",
+        "variants": {},
+        "changeNumber": 10,
+        "targeting": {
+          "default": "off",
+          "seed": -286617921,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1828377380,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "in rule based segment test_rule_based_segment",
+              "partitions": [
+                {
+                  "variant": "v1",
+                  "size": 100
+                },
+                {
+                  "variant": "v2",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "IN_RULE_BASED_SEGMENT",
+                  "data": {
+                    "value": "test_rule_based_segment"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "v1",
+                  "size": 0
+                },
+                {
+                  "variant": "v2",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "always_on_if_prerequisite",
+        "variants": {},
+        "targeting": {
+          "default": "off",
+          "seed": -790401604,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1828377380,
+          "prerequisites": [
+            {
+              "n": "rbs_test_flag",
+              "ts": [
+                "v1"
+              ]
+            }
+          ],
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
       }
     ]
   }

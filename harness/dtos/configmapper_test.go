@@ -246,16 +246,42 @@ func TestConvertConfigToDefinitionErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("returns error for no variants", func(t *testing.T) {
+	t.Run("handles configs with no variants (flag-style)", func(t *testing.T) {
 		config := ConfigDTO{
 			Identifier: "test",
 			Default:    "off",
 			Variants:   map[string]interface{}{},
+			Targeting: &TargetingDTO{
+				Default: "off",
+				Seed:    123456,
+				Conditions: []ConfigConditionDTO{
+					{
+						Partitions: []PartitionDTO{
+							{Variant: "on", Size: 100},
+						},
+						Matchers: []ConfigMatcherDTO{
+							{Type: "ALL_KEYS"},
+						},
+					},
+				},
+			},
 		}
 
-		_, err := ConvertConfigToDefinition(config)
-		if err == nil {
-			t.Error("expected error for no variants")
+		definition, err := ConvertConfigToDefinition(config)
+		if err != nil {
+			t.Fatalf("unexpected error for config with no variants: %v", err)
+		}
+
+		// Should auto-generate empty configurations for treatments found in targeting
+		if definition.Configurations["on"] != "{}" {
+			t.Errorf("expected empty configuration for 'on', got: %s", definition.Configurations["on"])
+		}
+		if definition.Configurations["off"] != "{}" {
+			t.Errorf("expected empty configuration for 'off', got: %s", definition.Configurations["off"])
+		}
+
+		if definition.DefaultTreatment != "off" {
+			t.Errorf("expected default treatment 'off', got: %s", definition.DefaultTreatment)
 		}
 	})
 
@@ -400,6 +426,138 @@ func TestCreateAllKeysCondition(t *testing.T) {
 
 		if condition.Partitions[0].Size != 100 {
 			t.Errorf("expected size 100, got %d", condition.Partitions[0].Size)
+		}
+	})
+}
+
+func TestConvertConfigWithPrerequisites(t *testing.T) {
+	t.Run("converts config with prerequisites", func(t *testing.T) {
+		config := ConfigDTO{
+			Identifier:   "feature-with-prereqs",
+			ChangeNumber: 1234567890,
+			Default:      "off",
+			Variants: map[string]interface{}{
+				"on":  map[string]interface{}{"enabled": true},
+				"off": map[string]interface{}{"enabled": false},
+			},
+			Targeting: &TargetingDTO{
+				Default:               "on",
+				Seed:                  12345,
+				TrafficAllocation:     100,
+				TrafficAllocationSeed: 67890,
+				Conditions: []ConfigConditionDTO{
+					{
+						Type:     "ROLLOUT",
+						Combiner: "AND",
+						Matchers: []ConfigMatcherDTO{
+							{
+								Type:    "ALL_KEYS",
+								Negate:  false,
+								Data:    map[string]interface{}{},
+							},
+						},
+						Partitions: []PartitionDTO{
+							{
+								Variant: "on",
+								Size:    100,
+							},
+						},
+					},
+				},
+				Prerequisites: []PrerequisiteDTO{
+					{
+						ConfigIdentifier: "parent-config",
+						Variants:         []string{"enabled", "active"},
+					},
+					{
+						ConfigIdentifier: "another-prereq",
+						Variants:         []string{"on"},
+					},
+				},
+			},
+		}
+
+		definition, err := ConvertConfigToDefinition(config)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Check prerequisites were converted
+		if len(definition.Prerequisites) != 2 {
+			t.Fatalf("expected 2 prerequisites, got %d", len(definition.Prerequisites))
+		}
+
+		// Check first prerequisite
+		if definition.Prerequisites[0].FeatureFlagName != "parent-config" {
+			t.Errorf("expected prerequisite name 'parent-config', got '%s'", definition.Prerequisites[0].FeatureFlagName)
+		}
+		if len(definition.Prerequisites[0].Treatments) != 2 {
+			t.Errorf("expected 2 treatments, got %d", len(definition.Prerequisites[0].Treatments))
+		}
+		if definition.Prerequisites[0].Treatments[0] != "enabled" {
+			t.Errorf("expected treatment 'enabled', got '%s'", definition.Prerequisites[0].Treatments[0])
+		}
+		if definition.Prerequisites[0].Treatments[1] != "active" {
+			t.Errorf("expected treatment 'active', got '%s'", definition.Prerequisites[0].Treatments[1])
+		}
+
+		// Check second prerequisite
+		if definition.Prerequisites[1].FeatureFlagName != "another-prereq" {
+			t.Errorf("expected prerequisite name 'another-prereq', got '%s'", definition.Prerequisites[1].FeatureFlagName)
+		}
+		if len(definition.Prerequisites[1].Treatments) != 1 {
+			t.Errorf("expected 1 treatment, got %d", len(definition.Prerequisites[1].Treatments))
+		}
+		if definition.Prerequisites[1].Treatments[0] != "on" {
+			t.Errorf("expected treatment 'on', got '%s'", definition.Prerequisites[1].Treatments[0])
+		}
+	})
+
+	t.Run("converts config without prerequisites", func(t *testing.T) {
+		config := ConfigDTO{
+			Identifier:   "feature-no-prereqs",
+			ChangeNumber: 1234567890,
+			Default:      "off",
+			Variants: map[string]interface{}{
+				"on":  map[string]interface{}{"enabled": true},
+				"off": map[string]interface{}{"enabled": false},
+			},
+			Targeting: &TargetingDTO{
+				Default:               "on",
+				Seed:                  12345,
+				TrafficAllocation:     100,
+				TrafficAllocationSeed: 67890,
+				Conditions: []ConfigConditionDTO{
+					{
+						Type:     "ROLLOUT",
+						Combiner: "AND",
+						Matchers: []ConfigMatcherDTO{
+							{
+								Type:   "ALL_KEYS",
+								Negate: false,
+								Data:   map[string]interface{}{},
+							},
+						},
+						Partitions: []PartitionDTO{
+							{
+								Variant: "on",
+								Size:    100,
+							},
+						},
+					},
+				},
+				// No prerequisites specified
+			},
+		}
+
+		definition, err := ConvertConfigToDefinition(config)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Check prerequisites is nil or empty
+		if definition.Prerequisites != nil && len(definition.Prerequisites) > 0 {
+			t.Errorf("expected no prerequisites, got %d", len(definition.Prerequisites))
 		}
 	})
 }

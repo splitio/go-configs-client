@@ -201,3 +201,9 @@ config_equal_to_boolean;;;;off;{}
 non_existent_config;;;;control;{}
 rbs_test_config;;;;v3;{}
 rbs_test_config_negated;;;;v3;{}
+rbs_test_flag;bilal@split.io;;;control;{}
+rbs_test_flag;emi@split.io;;;control;{}
+rbs_test_flag;;;;off;{}
+always_on_if_prerequisite;bilal@split.io;;;off;{}
+always_on_if_prerequisite;emi@split.io;;;off;{}
+always_on_if_prerequisite;;;;off;{}
