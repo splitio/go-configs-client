@@ -544,8 +544,9 @@ func TestConfigsDefinitionsResponse(t *testing.T) {
 				t.Error("URL should contain 'since' parameter")
 			}
 
-			if r.URL.Query().Get("rbSince") == "" {
-				t.Error("URL should contain 'rbSince' parameter")
+			// MS1: rbSince should NOT be present (rule-based segments not supported)
+			if r.URL.Query().Get("rbSince") != "" {
+				t.Error("URL should NOT contain 'rbSince' parameter in Milestone 1")
 			}
 
 			response := `{

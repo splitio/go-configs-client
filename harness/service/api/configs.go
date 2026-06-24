@@ -41,6 +41,15 @@ func (c *configsFetchOptions) Apply(req *http.Request) error {
 	if c.sdkVersion != "" {
 		req.Header.Set("x-harness-fme-sdk-version", c.sdkVersion)
 	}
+
+	// MS1: Remove rbSince parameter from query string
+	// Rule-based segments are not supported in Milestone 1
+	if req.URL != nil {
+		query := req.URL.Query()
+		query.Del("rbSince")
+		req.URL.RawQuery = query.Encode()
+	}
+
 	return nil
 }
 
