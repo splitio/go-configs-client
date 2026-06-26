@@ -90,7 +90,7 @@ func TestHTTPConfigsFetcherFetch(t *testing.T) {
 			SdkURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 		mockAuth := &mockAuthProvider{}
 		fetcher := NewHTTPConfigsFetcher(
@@ -153,7 +153,7 @@ func TestHTTPConfigsFetcherFetch(t *testing.T) {
 			SdkURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 		mockAuth := &mockAuthProvider{}
 		fetcher := NewHTTPConfigsFetcher(
@@ -183,7 +183,7 @@ func TestHTTPConfigsFetcherFetch(t *testing.T) {
 			SdkURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 		mockAuth := &mockAuthProvider{}
 		fetcher := NewHTTPConfigsFetcher(
@@ -221,7 +221,7 @@ func TestHTTPConfigsFetcherFetch(t *testing.T) {
 			SdkURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 		mockAuth := &mockAuthProvider{}
 		fetcher := NewHTTPConfigsFetcher(
@@ -283,7 +283,7 @@ func TestHTTPConfigsFetcherFetch(t *testing.T) {
 			SdkURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 		mockAuth := &mockAuthProvider{}
 		fetcher := NewHTTPConfigsFetcher(
@@ -331,7 +331,7 @@ func TestHTTPConfigsFetcherFetch(t *testing.T) {
 			SdkURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 		mockAuth := &mockAuthProvider{}
 		fetcher := NewHTTPConfigsFetcher(
@@ -360,7 +360,7 @@ func TestHTTPConfigsFetcherIsProxy(t *testing.T) {
 		SdkURL: "https://sdk.split.io",
 	}
 	metadata := dtos.Metadata{
-		SDKVersion: "go-configs-1.0.0",
+		SDKVersion: "GoConfigs-1.0.0",
 	}
 	mockAuth := &mockAuthProvider{}
 	fetcher := NewHTTPConfigsFetcher(
@@ -453,7 +453,7 @@ func TestConfigsDefinitionsResponse(t *testing.T) {
 			SdkURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 		mockAuth := &mockAuthProvider{}
 		fetcher := NewHTTPConfigsFetcher(
@@ -568,7 +568,7 @@ func TestConfigsDefinitionsResponse(t *testing.T) {
 			SdkURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 		mockAuth := &mockAuthProvider{}
 		fetcher := NewHTTPConfigsFetcher(

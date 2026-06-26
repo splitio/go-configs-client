@@ -149,7 +149,7 @@ func NewClient(apikey string, cfg *settings.ConfigsClientSettings) (ConfigsClien
 
 	// Create metadata
 	metadata := dtos.Metadata{
-		SDKVersion:  "go-configs-" + harness.Version,
+		SDKVersion:  "GoConfigs-" + harness.Version,
 		MachineIP:   ipAddress,
 		MachineName: instanceName,
 	}

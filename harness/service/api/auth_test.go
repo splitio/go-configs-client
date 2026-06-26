@@ -46,7 +46,7 @@ func TestConfigsAuthAPIClient(t *testing.T) {
 			AuthServiceURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 
 		client := NewConfigsAuthAPIClient("test-api-key", cfg, logger, metadata)
@@ -91,7 +91,7 @@ func TestConfigsAuthAPIClient(t *testing.T) {
 			AuthServiceURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 
 		client := NewConfigsAuthAPIClient("invalid-api-key", cfg, logger, metadata)
@@ -120,7 +120,7 @@ func TestConfigsAuthAPIClient(t *testing.T) {
 			AuthServiceURL: server.URL,
 		}
 		metadata := dtos.Metadata{
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		}
 
 		client := NewConfigsAuthAPIClient("test-api-key", cfg, logger, metadata)

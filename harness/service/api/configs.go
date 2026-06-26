@@ -173,7 +173,7 @@ type HTTPConfigsFetcher struct {
 //   - apikey: Split API key (used for initial HTTP client, JWT replaces it)
 //   - cfg: Advanced configuration settings
 //   - logger: Logger instance
-//   - metadata: SDK metadata (should contain SDK version "go-configs-1.0.0")
+//   - metadata: SDK metadata (should contain SDK version "GoConfigs-1.0.0")
 //   - authProvider: JWT authentication provider
 //
 // Returns:

@@ -183,7 +183,7 @@ func TestAuthFetchSuccess(t *testing.T) {
 			APIKey:     "test-key",
 			BaseURL:    server.URL,
 			Logger:     logger,
-			SDKVersion: "go-configs-1.0.0",
+			SDKVersion: "GoConfigs-1.0.0",
 		})
 
 		_, err := fetcher.FetchCredential()
@@ -192,8 +192,8 @@ func TestAuthFetchSuccess(t *testing.T) {
 			t.Fatalf("expected success, got error: %v", err)
 		}
 
-		if receivedHeader != "go-configs-1.0.0" {
-			t.Errorf("expected SDK version header 'go-configs-1.0.0', got '%s'", receivedHeader)
+		if receivedHeader != "GoConfigs-1.0.0" {
+			t.Errorf("expected SDK version header 'GoConfigs-1.0.0', got '%s'", receivedHeader)
 		}
 	})
 }
