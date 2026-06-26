@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/splitio/go-configs-client/harness/auth"
-	localDtos "github.com/splitio/go-configs-client/harness/dtos"
+	"github.com/splitio/go-configs-client/auth"
+	localDtos "github.com/splitio/go-configs-client/dtos"
 	"github.com/splitio/go-split-commons/v9/conf"
 	"github.com/splitio/go-split-commons/v9/dtos"
 	"github.com/splitio/go-split-commons/v9/service"

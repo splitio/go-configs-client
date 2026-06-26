@@ -21,13 +21,13 @@ import (
     "fmt"
     "log"
 
-    "github.com/splitio/go-configs-client/harness/client"
-    "github.com/splitio/go-configs-client/harness/config"
+    "github.com/splitio/go-configs-client/client"
+    "github.com/splitio/go-configs-client/settings"
 )
 
 func main() {
     // Create configuration with defaults
-    cfg := config.Default()
+    cfg := settings.Default()
     
     // Optionally customize settings
     cfg.TaskPeriods.PollingRate = 30 // Poll every 30 seconds

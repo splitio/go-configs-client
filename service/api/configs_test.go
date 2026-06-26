@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/splitio/go-configs-client/harness/auth"
+	"github.com/splitio/go-configs-client/auth"
 	"github.com/splitio/go-split-commons/v9/conf"
 	"github.com/splitio/go-split-commons/v9/dtos"
 	"github.com/splitio/go-split-commons/v9/service"

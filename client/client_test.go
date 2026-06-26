@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/splitio/go-configs-client/harness/settings"
+	"github.com/splitio/go-configs-client/settings"
 	"github.com/splitio/go-split-commons/v9/dtos"
 	"github.com/splitio/go-split-commons/v9/engine/evaluator"
 	"github.com/splitio/go-split-commons/v9/flagsets"

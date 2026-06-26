@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/splitio/go-configs-client/harness"
-	"github.com/splitio/go-configs-client/harness/auth"
-	"github.com/splitio/go-configs-client/harness/settings"
-	configAPI "github.com/splitio/go-configs-client/harness/service/api"
+	"github.com/splitio/go-configs-client/auth"
+	"github.com/splitio/go-configs-client/settings"
+	configAPI "github.com/splitio/go-configs-client/service/api"
+	"github.com/splitio/go-configs-client/internal/version"
 	"github.com/splitio/go-split-commons/v9/conf"
 	"github.com/splitio/go-split-commons/v9/dtos"
 	"github.com/splitio/go-split-commons/v9/engine"
@@ -149,7 +149,7 @@ func NewClient(apikey string, cfg *settings.ConfigsClientSettings) (ConfigsClien
 
 	// Create metadata
 	metadata := dtos.Metadata{
-		SDKVersion:  "GoConfigs-" + harness.Version,
+		SDKVersion:  "GoConfigs-" + version.Version,
 		MachineIP:   ipAddress,
 		MachineName: instanceName,
 	}

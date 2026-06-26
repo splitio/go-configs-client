@@ -3,8 +3,8 @@ package e2e
 import (
 	"testing"
 
-	"github.com/splitio/go-configs-client/harness/client"
-	"github.com/splitio/go-configs-client/harness/settings"
+	"github.com/splitio/go-configs-client/client"
+	"github.com/splitio/go-configs-client/settings"
 )
 
 // TestImpressionModesBasic verifies that SDK works with impressions

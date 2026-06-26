@@ -5,7 +5,7 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/splitio/go-configs-client/harness/auth"
+	"github.com/splitio/go-configs-client/auth"
 	"github.com/splitio/go-toolkit/v5/logging"
 )
 

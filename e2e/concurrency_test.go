@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/splitio/go-configs-client/harness/client"
-	"github.com/splitio/go-configs-client/harness/settings"
+	"github.com/splitio/go-configs-client/client"
+	"github.com/splitio/go-configs-client/settings"
 )
 
 // TestConcurrentEvaluations verifies thread-safety of GetConfig under concurrent load
