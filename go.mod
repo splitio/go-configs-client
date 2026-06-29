@@ -2,9 +2,10 @@ module github.com/splitio/go-configs-client
 
 go 1.22.5
 
-require github.com/splitio/go-toolkit/v5 v5.4.1
-
-require github.com/splitio/go-split-commons/v9 v9.1.1-0.20260611201006-4df055c0e5ba
+require (
+	github.com/splitio/go-split-commons/v10 v10.0.0
+	github.com/splitio/go-toolkit/v5 v5.4.1
+)
 
 require (
 	github.com/bits-and-blooms/bitset v1.3.1 // indirect

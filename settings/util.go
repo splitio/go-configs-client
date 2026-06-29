@@ -3,7 +3,7 @@ package settings
 import (
 	"strings"
 
-	"github.com/splitio/go-split-commons/v9/conf"
+	"github.com/splitio/go-split-commons/v10/conf"
 )
 
 // NormalizeSDKConf compares against SDK Config to set defaults

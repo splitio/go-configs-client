@@ -48,7 +48,7 @@ pipeline:
                     shell: Sh
                     command: |
                       # Update replace directive to use checked out repo
-                      sed -i 's|replace github.com/splitio/go-split-commons/v9 => .*|replace github.com/splitio/go-split-commons/v9 => ./go-split-commons|' go.mod
+                      sed -i 's|replace github.com/splitio/go-split-commons/v10 => .*|replace github.com/splitio/go-split-commons/v10 => ./go-split-commons|' go.mod
               - step:
                   type: Run
                   name: Go mod tidy

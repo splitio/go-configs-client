@@ -6,8 +6,8 @@ github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/splitio/go-split-commons/v9 v9.1.1-0.20260611201006-4df055c0e5ba h1:okcT+aPdPiSGCfqNgJ2JP9fwKjtsp3Ic/9s60VowMQc=
-github.com/splitio/go-split-commons/v9 v9.1.1-0.20260611201006-4df055c0e5ba/go.mod h1:gJuaKo04Swlh4w9C1b2jBAqAdFxEd/Vpd8jnFINOeDY=
+github.com/splitio/go-split-commons/v10 v10.0.0 h1:W2j9OJaghOzX9hI7hlrregLygAjF//JghY8VNvZEw3k=
+github.com/splitio/go-split-commons/v10 v10.0.0/go.mod h1:/gEHK8JR4FudvLcAYp4gaMMejmzt1NKhap/0lIhjkIw=
 github.com/splitio/go-toolkit/v5 v5.4.1 h1:srTyvDBJZMUcJ/KiiQDMyjCuELVgTBh2TGRVn0sOXEE=
 github.com/splitio/go-toolkit/v5 v5.4.1/go.mod h1:SifzysrOVDbzMcOE8zjX02+FG5az4FrR3Us/i5SeStw=
 github.com/stretchr/objx v0.5.2 h1:xuMeJ0Sdp5ZMRXx/aWO6RZxdr3beISkG5/G/aIRr3pY=
