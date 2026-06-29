@@ -1,0 +1,43 @@
+{
+  "configs": {
+    "since": -1,
+    "till": 1457552620999,
+    "updated": [
+      {
+        "identifier": "traffic_allocation_test",
+        "variants": {
+          "on": {},
+          "off": {}
+        },
+        "changeNumber": 1550099287313,
+        "targeting": {
+          "default": "on",
+          "seed": 764645059,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": -1757484928,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 50
+                },
+                {
+                  "variant": "off",
+                  "size": 50
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

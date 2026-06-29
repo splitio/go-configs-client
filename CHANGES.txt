@@ -1,0 +1,2 @@
+1.0.0 (Jun 29, 2026)
+ - Initial public release.

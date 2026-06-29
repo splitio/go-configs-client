@@ -1,0 +1,9 @@
+.*
+!.gitignore
+!.harness/
+!.golangci.yml
+
+*.a
+*.so
+
+.vscode/*
