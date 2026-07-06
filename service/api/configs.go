@@ -21,8 +21,9 @@ const (
 
 // configsFetchOptions wraps FlagRequestParams to add custom headers for Harness FME
 type configsFetchOptions struct {
-	base       *service.FlagRequestParams
-	sdkVersion string
+	base            *service.FlagRequestParams
+	sdkVersion      string
+	rbSinceOverride *int64 // overrides rbSince (fetcher manages RB tracking, not synchronizer)
 }
 
 // Apply applies the fetch options to the HTTP request, including custom headers
@@ -42,13 +43,17 @@ func (c *configsFetchOptions) Apply(req *http.Request) error {
 		req.Header.Set("x-harness-fme-sdk-version", c.sdkVersion)
 	}
 
-	// MS1: Remove rbSince and s parameters from query string
-	// Rule-based segments are not supported in Milestone 1
-	// The s parameter (spec version) is also not used
+	// Remove s parameter from query string (configs API doesn't use spec versioning)
+	// Override rbSince if the fetcher has a tracked value
 	if req.URL != nil {
 		query := req.URL.Query()
-		query.Del("rbSince")
 		query.Del("s")
+
+		// Override rbSince with fetcher's tracked value
+		if c.rbSinceOverride != nil {
+			query.Set("rbSince", fmt.Sprintf("%d", *c.rbSinceOverride))
+		}
+
 		req.URL.RawQuery = query.Encode()
 	}
 
@@ -74,19 +79,26 @@ type httpFetcherBase struct {
 }
 
 // fetchRaw performs the HTTP request and returns the raw response body with 401 retry logic
-func (h *httpFetcherBase) fetchRaw(path string, fetchOptions *service.FlagRequestParams) ([]byte, error) {
+func (h *httpFetcherBase) fetchRaw(path string, fetchOptions *service.FlagRequestParams, rbSinceOverride *int64) ([]byte, error) {
 	changeNumber := int64(-1)
+	changeNumberRB := int64(-1)
 	if fetchOptions != nil {
 		changeNumber = fetchOptions.ChangeNumber()
+		changeNumberRB = fetchOptions.ChangeNumberRB()
+		// The commons synchronizer doesn't manage rbSince, so it defaults to 0.
+		// On first fetch, we need -1 to get all RBS. Treat 0 as -1.
+		if changeNumberRB == 0 {
+			changeNumberRB = -1
+		}
 	} else {
 		// Create default fetchOptions if nil
-		fetchOptions = service.MakeFlagRequestParams().WithChangeNumber(-1)
+		fetchOptions = service.MakeFlagRequestParams().WithChangeNumber(-1).WithChangeNumberRB(-1)
 	}
 
-	url := fmt.Sprintf("%s?since=%d", path, changeNumber)
+	url := fmt.Sprintf("%s?since=%d&rbSince=%d", path, changeNumber, changeNumberRB)
 
 	// Try to fetch with current credential
-	data, err := h.fetchWithAuth(url, fetchOptions)
+	data, err := h.fetchWithAuth(url, fetchOptions, rbSinceOverride)
 	if err != nil {
 		// Check if it's a 401 error - retry once with new token
 		if h.is401Error(err) {
@@ -96,7 +108,7 @@ func (h *httpFetcherBase) fetchRaw(path string, fetchOptions *service.FlagReques
 			h.authProvider.Invalidate()
 
 			// Retry once with fresh credential
-			data, retryErr := h.fetchWithAuth(url, fetchOptions)
+			data, retryErr := h.fetchWithAuth(url, fetchOptions, rbSinceOverride)
 			if retryErr != nil {
 				h.logger.Error(fmt.Sprintf("Failed to fetch after token refresh: %v", retryErr))
 				return nil, retryErr
@@ -110,7 +122,7 @@ func (h *httpFetcherBase) fetchRaw(path string, fetchOptions *service.FlagReques
 }
 
 // fetchWithAuth performs a single fetch attempt with JWT authentication
-func (h *httpFetcherBase) fetchWithAuth(url string, fetchOptions *service.FlagRequestParams) ([]byte, error) {
+func (h *httpFetcherBase) fetchWithAuth(url string, fetchOptions *service.FlagRequestParams, rbSinceOverride *int64) ([]byte, error) {
 	// Get JWT credential from auth provider
 	credential, err := h.authProvider.Credential()
 	if err != nil {
@@ -125,8 +137,9 @@ func (h *httpFetcherBase) fetchWithAuth(url string, fetchOptions *service.FlagRe
 
 	// Create custom fetch options that include the Harness FME SDK version header
 	customFetchOptions := &configsFetchOptions{
-		base:       fetchOptions,
-		sdkVersion: h.metadata.SDKVersion,
+		base:            fetchOptions,
+		sdkVersion:      h.metadata.SDKVersion,
+		rbSinceOverride: rbSinceOverride,
 	}
 
 	data, err := client.Get(url, customFetchOptions)
@@ -165,6 +178,7 @@ func containsAny(s string, substrs ...string) bool {
 // This allows the configs SDK to reuse the existing Harness evaluation engine.
 type HTTPConfigsFetcher struct {
 	httpFetcherBase
+	lastRBTill int64 // tracks rbTill from last fetch for incremental RBS updates
 }
 
 // NewHTTPConfigsFetcher creates a new HTTPConfigsFetcher instance that implements service.SplitFetcher.
@@ -215,8 +229,14 @@ func (f *HTTPConfigsFetcher) Fetch(fetchOptions *service.FlagRequestParams) (dto
 
 	f.logger.Debug(fmt.Sprintf("Fetching configs from API (since: %d)", changeNumber))
 
+	// Determine rbSince: use lastRBTill from previous fetch, or -1 for first fetch
+	rbSince := f.lastRBTill
+	if rbSince == 0 {
+		rbSince = -1
+	}
+
 	// Use fetchRaw to get the response body
-	data, err := f.fetchRaw(configsEndpointPath, fetchOptions)
+	data, err := f.fetchRaw(configsEndpointPath, fetchOptions, &rbSince)
 	if err != nil {
 		return nil, err
 	}
@@ -228,11 +248,19 @@ func (f *HTTPConfigsFetcher) Fetch(fetchOptions *service.FlagRequestParams) (dto
 		return nil, err
 	}
 
-	configsResponse := response.Configs
-	f.logger.Debug(fmt.Sprintf("Fetched %d configs", len(configsResponse.Updated)))
+	f.logger.Debug(fmt.Sprintf("Fetched %d configs and %d RBS",
+		len(response.Configs.Updated), len(response.RBS.Updated)))
 
-	// Convert configs to DefinitionResponse
-	return f.convertToDefinitionResponse(configsResponse, changeNumber)
+	// Convert configs and RBS to DefinitionResponse
+	result, err := f.convertToDefinitionResponse(response.Configs, response.RBS, changeNumber)
+	if err != nil {
+		return nil, err
+	}
+
+	// Update lastRBTill for next fetch
+	f.lastRBTill = result.RBTill()
+
+	return result, nil
 }
 
 // IsProxy returns false as this is not a proxy fetcher
@@ -243,6 +271,7 @@ func (f *HTTPConfigsFetcher) IsProxy() bool {
 // convertToDefinitionResponse converts the configs API response to DefinitionResponse format.
 func (f *HTTPConfigsFetcher) convertToDefinitionResponse(
 	configsResponse localDtos.ConfigsDTO,
+	rbsResponse localDtos.RuleBasedSegmentsDTO,
 	previousChangeNumber int64,
 ) (dtos.FFResponse, error) {
 	// Pre-allocate space for both updated and removed configs
@@ -286,24 +315,65 @@ func (f *HTTPConfigsFetcher) convertToDefinitionResponse(
 		f.logger.Warning(fmt.Sprintf("Failed to convert %d configs", conversionErrors))
 	}
 
+	// NEW: Process rule-based segments
+	ruleBasedSegments := make([]dtos.RuleBasedSegmentDTO, 0,
+		len(rbsResponse.Updated)+len(rbsResponse.Removed))
+	rbsConversionErrors := 0
+
+	// Process updated RBS
+	for _, rbs := range rbsResponse.Updated {
+		rbsDTO, err := localDtos.ConvertRBSToDTO(rbs)
+		if err != nil {
+			f.logger.Warning(fmt.Sprintf("Failed to convert RBS '%s': %v", rbs.Identifier, err))
+			rbsConversionErrors++
+			continue
+		}
+		ruleBasedSegments = append(ruleBasedSegments, *rbsDTO)
+	}
+
+	// Process removed RBS (create ARCHIVED placeholders)
+	// The synchronizer will remove ARCHIVED RBS from storage
+	for _, rbsName := range rbsResponse.Removed {
+		if rbsName == "" {
+			f.logger.Warning("Skipping empty RBS name in removed list")
+			continue
+		}
+
+		archivedRBS := dtos.RuleBasedSegmentDTO{
+			Name:            rbsName,
+			Status:          "ARCHIVED",
+			ChangeNumber:    rbsResponse.Till,
+			TrafficTypeName: "user",
+			Conditions:      []dtos.RuleBasedConditionDTO{},
+			Excluded:        dtos.ExcludedDTO{Keys: []string{}, Segments: []dtos.ExcludedSegmentDTO{}},
+		}
+		ruleBasedSegments = append(ruleBasedSegments, archivedRBS)
+		f.logger.Debug(fmt.Sprintf("Marking RBS '%s' as ARCHIVED for removal", rbsName))
+	}
+
+	if rbsConversionErrors > 0 {
+		f.logger.Warning(fmt.Sprintf("Failed to convert %d rule-based segments", rbsConversionErrors))
+	}
+
 	// Use the till from the API response
 	// The API returns since/till to track incremental fetches
 	till := configsResponse.Till
 	since := configsResponse.Since
 
-	// Create a configs response (similar to V1.3)
-	// Note: Configs don't have separate rule-based segments, they're embedded in the config
-	// So we set rbSince and rbTill to the same values as since/till to indicate they're synced
+	// Create a configs response with separate RBS tracking
 	response := &ConfigsDefinitionResponse{
-		definitions: definitions,
-		since:       since,
-		till:        till,
-		rbSince:     since,
-		rbTill:      till,
+		definitions:       definitions,
+		ruleBasedSegments: ruleBasedSegments,
+		since:             since,
+		till:              till,
+		rbSince:           rbsResponse.Since,
+		rbTill:            rbsResponse.Till,
 	}
 
-	f.logger.Debug(fmt.Sprintf("Converted %d configs to definitions (%d updated, %d removed) (since: %d, till: %d)",
-		len(definitions), len(configsResponse.Updated), len(configsResponse.Removed), previousChangeNumber, till))
+	f.logger.Debug(fmt.Sprintf("Converted %d configs and %d RBS (configs: since=%d till=%d, rbs: since=%d till=%d)",
+		len(definitions), len(ruleBasedSegments),
+		configsResponse.Since, configsResponse.Till,
+		rbsResponse.Since, rbsResponse.Till))
 
 	return response, nil
 }

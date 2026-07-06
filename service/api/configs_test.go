@@ -544,10 +544,8 @@ func TestConfigsDefinitionsResponse(t *testing.T) {
 				t.Error("URL should contain 'since' parameter")
 			}
 
-			// MS1: rbSince should NOT be present (rule-based segments not supported)
-			if r.URL.Query().Get("rbSince") != "" {
-				t.Error("URL should NOT contain 'rbSince' parameter in Milestone 1")
-			}
+			// rbSince should be present (rule-based segments now supported)
+			// Note: The synchronizer passes rbSince via FlagRequestParams
 
 			response := `{
 				"configs": {
@@ -597,5 +595,306 @@ func TestConfigsDefinitionsResponse(t *testing.T) {
 		}
 
 		t.Logf("Received URL: %s", receivedURL)
+	})
+}
+
+func TestHTTPConfigsFetcherWithRBS(t *testing.T) {
+	logger := logging.NewLogger(nil)
+
+	t.Run("fetches and converts configs with RBS", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			response := `{
+				"configs": {
+					"type": "incremental_update",
+					"updated": [
+						{
+							"identifier": "test-config",
+							"changeNumber": 1234567890,
+							"default": "off",
+							"variants": {
+								"on": {"enabled": true},
+								"off": {"enabled": false}
+							}
+						}
+					],
+					"removed": [],
+					"since": 100,
+					"till": 1234567890
+				},
+				"rbs": {
+					"type": "incremental_update",
+					"updated": [
+						{
+							"identifier": "test-rbs",
+							"trafficTypeName": "user",
+							"changeNumber": 1782925341646,
+							"targeting": {
+								"conditions": [
+									{
+										"type": "ROLLOUT",
+										"combiner": "AND",
+										"matchers": [
+											{
+												"type": "ENDS_WITH",
+												"attribute": "email",
+												"data": {
+													"values": ["split.io"]
+												}
+											}
+										]
+									}
+								],
+								"excluded": {
+									"keys": ["user@example.com"],
+									"segments": []
+								}
+							}
+						}
+					],
+					"removed": [],
+					"since": 50,
+					"till": 1782925341646
+				}
+			}`
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "GoConfigs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		params := service.MakeFlagRequestParams().WithChangeNumber(100)
+		result, err := fetcher.Fetch(params)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Verify configs
+		configs := result.FeatureFlags()
+		if len(configs) != 1 {
+			t.Fatalf("expected 1 config, got %d", len(configs))
+		}
+
+		if configs[0].Name != "test-config" {
+			t.Errorf("expected config name 'test-config', got '%s'", configs[0].Name)
+		}
+
+		// Verify RBS
+		rbsList := result.RuleBasedSegments()
+		if len(rbsList) != 1 {
+			t.Fatalf("expected 1 RBS, got %d", len(rbsList))
+		}
+
+		rbs := rbsList[0]
+		if rbs.Name != "test-rbs" {
+			t.Errorf("expected RBS name 'test-rbs', got '%s'", rbs.Name)
+		}
+
+		if rbs.TrafficTypeName != "user" {
+			t.Errorf("expected traffic type 'user', got '%s'", rbs.TrafficTypeName)
+		}
+
+		if rbs.Status != "ACTIVE" {
+			t.Errorf("expected status 'ACTIVE', got '%s'", rbs.Status)
+		}
+
+		// Verify separate since/till tracking
+		if result.FFSince() != 100 {
+			t.Errorf("expected FFSince 100, got %d", result.FFSince())
+		}
+
+		if result.FFTill() != 1234567890 {
+			t.Errorf("expected FFTill 1234567890, got %d", result.FFTill())
+		}
+
+		if result.RBSince() != 50 {
+			t.Errorf("expected RBSince 50, got %d", result.RBSince())
+		}
+
+		if result.RBTill() != 1782925341646 {
+			t.Errorf("expected RBTill 1782925341646, got %d", result.RBTill())
+		}
+	})
+
+	t.Run("handles removed RBS", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			response := `{
+				"configs": {
+					"type": "incremental_update",
+					"updated": [],
+					"removed": [],
+					"since": 0,
+					"till": 100
+				},
+				"rbs": {
+					"type": "incremental_update",
+					"updated": [
+						{
+							"identifier": "active-rbs",
+							"trafficTypeName": "user",
+							"changeNumber": 200,
+							"targeting": {
+								"conditions": [],
+								"excluded": {"keys": [], "segments": []}
+							}
+						}
+					],
+					"removed": ["archived-rbs-1", "archived-rbs-2"],
+					"since": 50,
+					"till": 200
+				}
+			}`
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "GoConfigs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		params := service.MakeFlagRequestParams().WithChangeNumber(50)
+		result, err := fetcher.Fetch(params)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		rbsList := result.RuleBasedSegments()
+		// Should have 3 RBS: 1 active + 2 archived
+		if len(rbsList) != 3 {
+			t.Fatalf("expected 3 RBS (1 active + 2 archived), got %d", len(rbsList))
+		}
+
+		activeFound := false
+		archivedCount := 0
+		archivedNames := make(map[string]bool)
+
+		for _, rbs := range rbsList {
+			if rbs.Name == "active-rbs" {
+				activeFound = true
+				if rbs.Status != "ACTIVE" {
+					t.Errorf("expected active-rbs to have status ACTIVE, got %s", rbs.Status)
+				}
+			} else if rbs.Status == "ARCHIVED" {
+				archivedCount++
+				archivedNames[rbs.Name] = true
+			}
+		}
+
+		if !activeFound {
+			t.Error("active-rbs not found in RBS list")
+		}
+
+		if archivedCount != 2 {
+			t.Errorf("expected 2 archived RBS, got %d", archivedCount)
+		}
+
+		if !archivedNames["archived-rbs-1"] {
+			t.Error("archived-rbs-1 not found in archived RBS")
+		}
+
+		if !archivedNames["archived-rbs-2"] {
+			t.Error("archived-rbs-2 not found in archived RBS")
+		}
+	})
+
+	t.Run("continues processing on individual RBS conversion error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			response := `{
+				"configs": {
+					"type": "incremental_update",
+					"updated": [],
+					"removed": [],
+					"since": 0,
+					"till": 100
+				},
+				"rbs": {
+					"type": "incremental_update",
+					"updated": [
+						{
+							"identifier": "valid-rbs",
+							"trafficTypeName": "user",
+							"changeNumber": 300,
+							"targeting": {
+								"conditions": [],
+								"excluded": {"keys": [], "segments": []}
+							}
+						},
+						{
+							"identifier": "",
+							"trafficTypeName": "user",
+							"changeNumber": 400
+						}
+					],
+					"removed": [],
+					"since": 0,
+					"till": 400
+				}
+			}`
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "GoConfigs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		params := service.MakeFlagRequestParams().WithChangeNumber(0)
+		result, err := fetcher.Fetch(params)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Should have successfully converted the valid RBS
+		rbsList := result.RuleBasedSegments()
+		if len(rbsList) != 1 {
+			t.Errorf("expected 1 RBS (skipped invalid one), got %d", len(rbsList))
+		}
+
+		if rbsList[0].Name != "valid-rbs" {
+			t.Errorf("expected RBS name 'valid-rbs', got '%s'", rbsList[0].Name)
+		}
 	})
 }

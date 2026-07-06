@@ -561,3 +561,235 @@ func TestConvertConfigWithPrerequisites(t *testing.T) {
 		}
 	})
 }
+
+func TestConvertRBSToDTO(t *testing.T) {
+	t.Run("converts basic RBS with conditions", func(t *testing.T) {
+		attr := "email"
+		rbs := RuleBasedSegmentAPIDTO{
+			Identifier:      "test-rbs",
+			TrafficTypeName: "user",
+			ChangeNumber:    1234567890,
+			Targeting: &RBSTargetingDTO{
+				Conditions: []ConfigConditionDTO{
+					{
+						Type:     "ROLLOUT",
+						Combiner: "AND",
+						Matchers: []ConfigMatcherDTO{
+							{
+								Type:      "ENDS_WITH",
+								Attribute: &attr,
+								Data: map[string]interface{}{
+									"values": []interface{}{"split.io"},
+								},
+							},
+						},
+					},
+				},
+				Excluded: ExcludedDTO{
+					Keys:     []string{"user@example.com"},
+					Segments: []ExcludedSegmentDTO{},
+				},
+			},
+		}
+
+		result, err := ConvertRBSToDTO(rbs)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if result.Name != "test-rbs" {
+			t.Errorf("expected name 'test-rbs', got '%s'", result.Name)
+		}
+
+		if result.TrafficTypeName != "user" {
+			t.Errorf("expected traffic type 'user', got '%s'", result.TrafficTypeName)
+		}
+
+		if result.ChangeNumber != 1234567890 {
+			t.Errorf("expected change number 1234567890, got %d", result.ChangeNumber)
+		}
+
+		if result.Status != "ACTIVE" {
+			t.Errorf("expected status 'ACTIVE', got '%s'", result.Status)
+		}
+
+		if len(result.Conditions) != 1 {
+			t.Fatalf("expected 1 condition, got %d", len(result.Conditions))
+		}
+
+		condition := result.Conditions[0]
+		if condition.ConditionType != "ROLLOUT" {
+			t.Errorf("expected condition type 'ROLLOUT', got '%s'", condition.ConditionType)
+		}
+
+		if condition.MatcherGroup.Combiner != "AND" {
+			t.Errorf("expected combiner 'AND', got '%s'", condition.MatcherGroup.Combiner)
+		}
+
+		if len(condition.MatcherGroup.Matchers) != 1 {
+			t.Fatalf("expected 1 matcher, got %d", len(condition.MatcherGroup.Matchers))
+		}
+
+		matcher := condition.MatcherGroup.Matchers[0]
+		if matcher.MatcherType != "ENDS_WITH" {
+			t.Errorf("expected matcher type 'ENDS_WITH', got '%s'", matcher.MatcherType)
+		}
+
+		if len(result.Excluded.Keys) != 1 {
+			t.Errorf("expected 1 excluded key, got %d", len(result.Excluded.Keys))
+		}
+
+		if result.Excluded.Keys[0] != "user@example.com" {
+			t.Errorf("expected excluded key 'user@example.com', got '%s'", result.Excluded.Keys[0])
+		}
+	})
+
+	t.Run("converts RBS with excluded segments", func(t *testing.T) {
+		attr := "email"
+		rbs := RuleBasedSegmentAPIDTO{
+			Identifier:      "rbs-with-exclusions",
+			TrafficTypeName: "user",
+			ChangeNumber:    9876543210,
+			Targeting: &RBSTargetingDTO{
+				Conditions: []ConfigConditionDTO{
+					{
+						Type:     "ROLLOUT",
+						Combiner: "AND",
+						Matchers: []ConfigMatcherDTO{
+							{
+								Type:      "STARTS_WITH",
+								Attribute: &attr,
+								Data: map[string]interface{}{
+									"values": []interface{}{"admin"},
+								},
+							},
+						},
+					},
+				},
+				Excluded: ExcludedDTO{
+					Keys: []string{"admin1@example.com", "admin2@example.com"},
+					Segments: []ExcludedSegmentDTO{
+						{Type: "rule-based", Name: "blocked-users"},
+					},
+				},
+			},
+		}
+
+		result, err := ConvertRBSToDTO(rbs)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if len(result.Excluded.Keys) != 2 {
+			t.Errorf("expected 2 excluded keys, got %d", len(result.Excluded.Keys))
+		}
+
+		if len(result.Excluded.Segments) != 1 {
+			t.Fatalf("expected 1 excluded segment, got %d", len(result.Excluded.Segments))
+		}
+
+		excludedSeg := result.Excluded.Segments[0]
+		if excludedSeg.Type != "rule-based" {
+			t.Errorf("expected excluded segment type 'rule-based', got '%s'", excludedSeg.Type)
+		}
+
+		if excludedSeg.Name != "blocked-users" {
+			t.Errorf("expected excluded segment name 'blocked-users', got '%s'", excludedSeg.Name)
+		}
+	})
+
+	t.Run("converts RBS without targeting", func(t *testing.T) {
+		rbs := RuleBasedSegmentAPIDTO{
+			Identifier:      "simple-rbs",
+			TrafficTypeName: "user",
+			ChangeNumber:    1111111111,
+			Targeting:       nil,
+		}
+
+		result, err := ConvertRBSToDTO(rbs)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if len(result.Conditions) != 0 {
+			t.Errorf("expected 0 conditions for RBS without targeting, got %d", len(result.Conditions))
+		}
+
+		if len(result.Excluded.Keys) != 0 {
+			t.Errorf("expected 0 excluded keys, got %d", len(result.Excluded.Keys))
+		}
+
+		if len(result.Excluded.Segments) != 0 {
+			t.Errorf("expected 0 excluded segments, got %d", len(result.Excluded.Segments))
+		}
+	})
+
+	t.Run("converts RBS with IN_RULE_BASED_SEGMENT matcher", func(t *testing.T) {
+		rbs := RuleBasedSegmentAPIDTO{
+			Identifier:      "nested-rbs",
+			TrafficTypeName: "user",
+			ChangeNumber:    5555555555,
+			Targeting: &RBSTargetingDTO{
+				Conditions: []ConfigConditionDTO{
+					{
+						Type:     "ROLLOUT",
+						Combiner: "AND",
+						Matchers: []ConfigMatcherDTO{
+							{
+								Type: "IN_RULE_BASED_SEGMENT",
+								Data: map[string]interface{}{
+									"value": "parent-rbs",
+								},
+							},
+						},
+					},
+				},
+				Excluded: ExcludedDTO{
+					Keys:     []string{},
+					Segments: []ExcludedSegmentDTO{},
+				},
+			},
+		}
+
+		result, err := ConvertRBSToDTO(rbs)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if len(result.Conditions) != 1 {
+			t.Fatalf("expected 1 condition, got %d", len(result.Conditions))
+		}
+
+		matcher := result.Conditions[0].MatcherGroup.Matchers[0]
+		if matcher.MatcherType != "IN_RULE_BASED_SEGMENT" {
+			t.Errorf("expected matcher type 'IN_RULE_BASED_SEGMENT', got '%s'", matcher.MatcherType)
+		}
+
+		// Verify the segment name is stored in UserDefinedSegment
+		// Note: IN_RULE_BASED_SEGMENT uses UserDefinedSegment field (reused from IN_SEGMENT)
+		if matcher.UserDefinedSegment == nil {
+			t.Fatal("expected UserDefinedSegment to be set")
+		}
+
+		if matcher.UserDefinedSegment.SegmentName != "parent-rbs" {
+			t.Errorf("expected segment name 'parent-rbs', got '%s'", matcher.UserDefinedSegment.SegmentName)
+		}
+	})
+
+	t.Run("returns error for empty identifier", func(t *testing.T) {
+		rbs := RuleBasedSegmentAPIDTO{
+			Identifier:      "",
+			TrafficTypeName: "user",
+			ChangeNumber:    1234567890,
+		}
+
+		_, err := ConvertRBSToDTO(rbs)
+		if err == nil {
+			t.Error("expected error for empty identifier")
+		}
+
+		if err.Error() != "RBS identifier cannot be empty" {
+			t.Errorf("unexpected error message: %v", err)
+		}
+	})
+}

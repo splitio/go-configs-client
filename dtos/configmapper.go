@@ -273,8 +273,9 @@ func convertMatcher(matcher ConfigMatcherDTO) (dtos.MatcherDTO, error) {
 	// Parse the data field based on matcher type
 	if len(matcher.Data) > 0 {
 		switch matcher.Type {
-		case "IN_SEGMENT":
+		case "IN_SEGMENT", "IN_RULE_BASED_SEGMENT":
 			// Segment matcher expects a segment name in "value" field
+			// IN_RULE_BASED_SEGMENT reuses the same structure as IN_SEGMENT
 			if segmentName, ok := matcher.Data["value"].(string); ok {
 				definitionMatcher.UserDefinedSegment = &dtos.UserDefinedSegmentMatcherDataDTO{
 					SegmentName: segmentName,
@@ -428,4 +429,84 @@ func createAllKeysCondition(defaultVariant string) dtos.ConditionDTO {
 		},
 		Label: "",
 	}
+}
+
+// ConvertRBSToDTO converts a RuleBasedSegmentAPIDTO to commons dtos.RuleBasedSegmentDTO.
+//
+// This conversion is necessary because the API format differs from the commons format:
+// - API uses "identifier", commons uses "Name"
+// - API nests conditions/excluded in "targeting", commons has them at top level
+// - API doesn't provide "status" (we default to "ACTIVE")
+// - API conditions are flat, commons expects nested MatcherGroup
+func ConvertRBSToDTO(rbs RuleBasedSegmentAPIDTO) (*dtos.RuleBasedSegmentDTO, error) {
+	if rbs.Identifier == "" {
+		return nil, fmt.Errorf("RBS identifier cannot be empty")
+	}
+
+	// Convert conditions
+	var conditions []dtos.RuleBasedConditionDTO
+	if rbs.Targeting != nil && len(rbs.Targeting.Conditions) > 0 {
+		conditions = make([]dtos.RuleBasedConditionDTO, 0, len(rbs.Targeting.Conditions))
+
+		for _, cond := range rbs.Targeting.Conditions {
+			// Convert matchers (reuse existing convertMatcher function)
+			matchers := make([]dtos.MatcherDTO, 0, len(cond.Matchers))
+			for _, matcher := range cond.Matchers {
+				convertedMatcher, err := convertMatcher(matcher)
+				if err != nil {
+					return nil, fmt.Errorf("failed to convert matcher: %w", err)
+				}
+				matchers = append(matchers, convertedMatcher)
+			}
+
+			// Set defaults
+			conditionType := cond.Type
+			if conditionType == "" {
+				conditionType = "ROLLOUT"
+			}
+			combiner := cond.Combiner
+			if combiner == "" {
+				combiner = "AND"
+			}
+
+			// Build RuleBasedConditionDTO (simpler than ConditionDTO - no partitions)
+			rbCondition := dtos.RuleBasedConditionDTO{
+				ConditionType: conditionType,
+				MatcherGroup: dtos.MatcherGroupDTO{
+					Combiner: combiner,
+					Matchers: matchers,
+				},
+			}
+			conditions = append(conditions, rbCondition)
+		}
+	}
+
+	// Convert excluded
+	var excluded dtos.ExcludedDTO
+	if rbs.Targeting != nil {
+		// Keys can be nil or empty, so check length > 0
+		if len(rbs.Targeting.Excluded.Keys) > 0 {
+			excluded.Keys = rbs.Targeting.Excluded.Keys
+		}
+
+		// Convert excluded segments
+		if len(rbs.Targeting.Excluded.Segments) > 0 {
+			excluded.Segments = make([]dtos.ExcludedSegmentDTO, len(rbs.Targeting.Excluded.Segments))
+			for i, seg := range rbs.Targeting.Excluded.Segments {
+				excluded.Segments[i] = dtos.ExcludedSegmentDTO{
+					Type: seg.Type,
+					Name: seg.Name,
+				}
+			}
+		}
+	}
+
+	return &dtos.RuleBasedSegmentDTO{
+		Name:            rbs.Identifier,
+		ChangeNumber:    rbs.ChangeNumber,
+		TrafficTypeName: rbs.TrafficTypeName,
+		Status:          "ACTIVE", // Default to ACTIVE (API doesn't provide this)
+		Conditions:      conditions,
+		Excluded:        excluded,
+	}, nil
 }

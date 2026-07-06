@@ -147,14 +147,14 @@ config_matches_string;user1;;;off;{}
 config_equal_to_boolean;user1;;{"premium":true};on;{}
 config_equal_to_boolean;user1;;{"premium":false};off;{}
 config_equal_to_boolean;user1;;;off;{}
-rbs_test_config;emi@split.io;;;control;{};
-rbs_test_config;mauro@split.io;;;control;{};
-rbs_test_config;bilal@split.io;;;control;{};
-rbs_test_config;other_key;;;control;{};
-rbs_test_config_negated;emi@split.io;;;control;{};
-rbs_test_config_negated;mauro@split.io;;;control;{};
-rbs_test_config_negated;bilal@split.io;;;control;{};
-rbs_test_config_negated;other_key;;;control;{};
+rbs_test_config;emi@split.io;;;v2;{};
+rbs_test_config;mauro@split.io;;;v2;{};
+rbs_test_config;bilal@split.io;;;v2;{};
+rbs_test_config;other_key;;;v2;{};
+rbs_test_config_negated;emi@split.io;;;v1;{};
+rbs_test_config_negated;mauro@split.io;;;v1;{};
+rbs_test_config_negated;bilal@split.io;;;v1;{};
+rbs_test_config_negated;other_key;;;v1;{};
 non_existent_config;user1;bucket1;{};control;{}
 split_with_config;;;;o.n;{"color":"brown","dimensions":{"height":12,"width":14},"text":{"inner":"click me"}}
 qc_team;;;;no;{}
@@ -201,8 +201,8 @@ config_equal_to_boolean;;;;off;{}
 non_existent_config;;;;control;{}
 rbs_test_config;;;;v3;{}
 rbs_test_config_negated;;;;v3;{}
-rbs_test_flag;bilal@split.io;;;control;{}
-rbs_test_flag;emi@split.io;;;control;{}
+rbs_test_flag;bilal@split.io;;;v2;{}
+rbs_test_flag;emi@split.io;;;v2;{}
 rbs_test_flag;;;;off;{}
 always_on_if_prerequisite;bilal@split.io;;;off;{}
 always_on_if_prerequisite;emi@split.io;;;off;{}

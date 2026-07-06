@@ -1865,5 +1865,41 @@
         }
       }
     ]
+  },
+  "rbs": {
+    "since": -1,
+    "till": 1457552620999,
+    "removed": null,
+    "updated": [
+      {
+        "identifier": "test_rule_based_segment",
+        "trafficTypeName": "user",
+        "changeNumber": 10,
+        "targeting": {
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "combiner": "AND",
+              "partitions": [],
+              "matchers": [
+                {
+                  "type": "WHITELIST",
+                  "data": {
+                    "values": [
+                      "test_user@split.io",
+                      "another_test@split.io"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "excluded": {
+            "keys": [],
+            "segments": []
+          }
+        }
+      }
+    ]
   }
 }
