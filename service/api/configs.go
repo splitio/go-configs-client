@@ -51,10 +51,13 @@ func (c *configsFetchOptions) Apply(req *http.Request) error {
 
 		// Override rbSince with fetcher's tracked value
 		if c.rbSinceOverride != nil {
-			query.Set("rbSince", fmt.Sprintf("%d", *c.rbSinceOverride))
+			// Preserve parameter order: since first, then rbSince
+			// (query.Encode() would sort them alphabetically)
+			since := query.Get("since")
+			req.URL.RawQuery = fmt.Sprintf("since=%s&rbSince=%d", since, *c.rbSinceOverride)
+		} else {
+			req.URL.RawQuery = query.Encode()
 		}
-
-		req.URL.RawQuery = query.Encode()
 	}
 
 	return nil

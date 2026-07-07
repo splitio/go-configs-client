@@ -897,4 +897,112 @@ func TestHTTPConfigsFetcherWithRBS(t *testing.T) {
 			t.Errorf("expected RBS name 'valid-rbs', got '%s'", rbsList[0].Name)
 		}
 	})
+
+	t.Run("tracks rbTill for incremental fetching", func(t *testing.T) {
+		fetchCount := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fetchCount++
+
+			// Verify query parameter order: since before rbSince
+			query := r.URL.RawQuery
+			sinceIdx := strings.Index(query, "since=")
+			rbSinceIdx := strings.Index(query, "rbSince=")
+			if sinceIdx == -1 || rbSinceIdx == -1 || sinceIdx >= rbSinceIdx {
+				t.Errorf("expected query parameters in order 'since=...&rbSince=...', got '%s'", query)
+			}
+
+			rbSince := r.URL.Query().Get("rbSince")
+
+			var response string
+			if fetchCount == 1 {
+				// First fetch: rbSince should be -1
+				if rbSince != "-1" {
+					t.Errorf("first fetch: expected rbSince=-1, got %s", rbSince)
+				}
+				response = `{
+					"configs": {
+						"type": "incremental_update",
+						"updated": [],
+						"removed": [],
+						"since": -1,
+						"till": 100
+					},
+					"rbs": {
+						"type": "incremental_update",
+						"updated": [{"identifier": "rbs-1", "trafficTypeName": "user", "changeNumber": 50}],
+						"removed": [],
+						"since": -1,
+						"till": 1234567890
+					}
+				}`
+			} else {
+				// Second fetch: rbSince should be previous rbTill (1234567890)
+				if rbSince != "1234567890" {
+					t.Errorf("second fetch: expected rbSince=1234567890, got %s", rbSince)
+				}
+				response = `{
+					"configs": {
+						"type": "incremental_update",
+						"updated": [],
+						"removed": [],
+						"since": 100,
+						"till": 200
+					},
+					"rbs": {
+						"type": "incremental_update",
+						"updated": [{"identifier": "rbs-2", "trafficTypeName": "user", "changeNumber": 150}],
+						"removed": [],
+						"since": 1234567890,
+						"till": 9876543210
+					}
+				}`
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{
+			SdkURL: server.URL,
+		}
+		metadata := dtos.Metadata{
+			SDKVersion: "GoConfigs-1.0.0",
+		}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher(
+			"test-api-key",
+			cfg,
+			logger,
+			metadata,
+			mockAuth,
+		)
+
+		// First fetch
+		params := service.MakeFlagRequestParams().WithChangeNumber(-1)
+		result1, err := fetcher.Fetch(params)
+		if err != nil {
+			t.Fatalf("first fetch failed: %v", err)
+		}
+
+		if result1.RBTill() != 1234567890 {
+			t.Errorf("first fetch: expected RBTill=1234567890, got %d", result1.RBTill())
+		}
+
+		// Second fetch - should use rbSince=1234567890
+		params = service.MakeFlagRequestParams().WithChangeNumber(100)
+		result2, err := fetcher.Fetch(params)
+		if err != nil {
+			t.Fatalf("second fetch failed: %v", err)
+		}
+
+		if result2.RBTill() != 9876543210 {
+			t.Errorf("second fetch: expected RBTill=9876543210, got %d", result2.RBTill())
+		}
+
+		if fetchCount != 2 {
+			t.Errorf("expected 2 fetches, got %d", fetchCount)
+		}
+	})
 }
