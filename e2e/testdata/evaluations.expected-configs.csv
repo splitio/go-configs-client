@@ -3,20 +3,20 @@ whitelist;bilal@split.io;;;allowed;{}
 whitelist;nadia@split.io;;;allowed;{}
 whitelist;emi@split.io;;;not_allowed;{}
 whitelist;gaston@split.io;;;not_allowed;{}
-qc_team;facundo@split.io;;;control;{}
-qc_team;pato@split.io;;;control;{}
-employees;bilal@split.io;;;control;{}
-employees;emi@split.io;;;control;{}
-employees;gaston@split.io;;;control;{}
-employees;nadia@split.io;;;control;{}
-employees;other_key_1;;;control;{}
-employees;other_key_2;;;control;{}
-employees_between_21_and_50_and_chrome;bilal@split.io;;;control;{}
-employees_between_21_and_50_and_chrome;bilal@split.io;;{"age":21};control;{}
-employees_between_21_and_50_and_chrome;bilal@split.io;;{"age":20, "agent":"chrome"};control;{}
-employees_between_21_and_50_and_chrome;bilal@split.io;;{"age":21, "agent":"chrome"};control;{}
-employees_between_21_and_50_and_chrome;emi@split.io;;{"age":50, "agent":"chrome", "foo": "bar"};control;{}
-employees_between_21_and_50_and_chrome;other@split.io;;{"age":21, "agent":"chrome"};control;{}
+qc_team;facundo@split.io;;;no;{}
+qc_team;pato@split.io;;;yes;{}
+employees;bilal@split.io;;;on;{"teams":{"fme":true,"sdk":1},"countries":["AR","US"],"others":null}
+employees;emi@split.io;;;on;{"teams":{"fme":true,"sdk":1},"countries":["AR","US"],"others":null}
+employees;gaston@split.io;;;on;{"teams":{"fme":true,"sdk":1},"countries":["AR","US"],"others":null}
+employees;nadia@split.io;;;on;{"teams":{"fme":true,"sdk":1},"countries":["AR","US"],"others":null}
+employees;other_key_1;;;off;{"teams":{"fme":true,"sdk":0},"countries":["AR","US"],"others":true}
+employees;other_key_2;;;off;{"teams":{"fme":true,"sdk":0},"countries":["AR","US"],"others":true}
+employees_between_21_and_50_and_chrome;bilal@split.io;;;off;{}
+employees_between_21_and_50_and_chrome;bilal@split.io;;{"age":21};off;{}
+employees_between_21_and_50_and_chrome;bilal@split.io;;{"age":20, "agent":"chrome"};off;{}
+employees_between_21_and_50_and_chrome;bilal@split.io;;{"age":21, "agent":"chrome"};on;{}
+employees_between_21_and_50_and_chrome;emi@split.io;;{"age":50, "agent":"chrome", "foo": "bar"};on;{}
+employees_between_21_and_50_and_chrome;other@split.io;;{"age":21, "agent":"chrome"};off;{}
 user_attr_gte_10_and_user_attr2_is_not_foo;facundo@split.io;;{"attr":55,"attr2":"bar"};on;{}
 user_attr_gte_10_and_user_attr2_is_not_foo;facundo@split.io;;{"attr":55,"attr2":"foo"};off;{}
 user_attr_gte_10_and_user_attr2_is_not_foo;facundo@split.io;;;off;{}
@@ -24,7 +24,10 @@ user_account_in_whitelist;facundo@split.io;;{"account":"key_1@split.io"};on;{}
 user_account_in_whitelist;facundo@split.io;;{"account":"key_6@split.io"};off;{}
 user_account_in_whitelist;facundo@split.io;;;off;{}
 user_account_in_segment_all;facundo@split.io;;{"account":"something"};on;{}
-user_account_in_segment_all;facundo@split.io;;;off;{}
+user_account_in_segment_all_50_50;facundo@split.io;;;higher;{}
+user_account_in_segment_all_50_50;facundo@split.io;some_id;;lower;{}
+user_account_in_segment_all_50_50_2;facundo@split.io;;;lower;{}
+user_account_in_segment_all_50_50_2;facundo@split.io;some_id;;higher;{}
 user_attr_btw_datetime_1458240947021_and_1458246884077;facundo@split.io;;{"attr":1458240947021};on;{}
 user_attr_btw_datetime_1458240947021_and_1458246884077;facundo@split.io;;{"attr":1458237347021};off;{}
 user_attr_btw_datetime_1458240947021_and_1458246884077;facundo@split.io;;{"attr":1458250484077};off;{}
@@ -147,14 +150,26 @@ config_matches_string;user1;;;off;{}
 config_equal_to_boolean;user1;;{"premium":true};on;{}
 config_equal_to_boolean;user1;;{"premium":false};off;{}
 config_equal_to_boolean;user1;;;off;{}
-rbs_test_config;emi@split.io;;;v2;{};
-rbs_test_config;mauro@split.io;;;v2;{};
-rbs_test_config;bilal@split.io;;;v2;{};
-rbs_test_config;other_key;;;v2;{};
-rbs_test_config_negated;emi@split.io;;;v1;{};
-rbs_test_config_negated;mauro@split.io;;;v1;{};
-rbs_test_config_negated;bilal@split.io;;;v1;{};
-rbs_test_config_negated;other_key;;;v1;{};
+rbs_test_config;emi@split.io;;;v2;{}
+rbs_test_config;mauro@split.io;;;v2;{}
+rbs_test_config;bilal@split.io;;;v1;{}
+rbs_test_config;other_key;;;v2;{}
+rbs_test_config_negated;emi@split.io;;;v1;{}
+rbs_test_config_negated;mauro@split.io;;;v1;{}
+rbs_test_config_negated;bilal@split.io;;;v2;{}
+rbs_test_config_negated;other_key;;;v1;{}
+rbs_test_flag;emi@split.io;;;v2;{};key in excluded segment
+rbs_test_flag;mauro@split.io;;;v2;{};excluded key
+rbs_test_flag;bilal@split.io;;;v1;{};key satisfies the rbs condition
+rbs_test_flag;other_key;;;v2;{};key not in segment
+rbs_test_flag_negated;emi@split.io;;;v1;{};key in excluded segment
+rbs_test_flag_negated;mauro@split.io;;;v1;{};excluded key
+rbs_test_flag_negated;bilal@split.io;;;v2;{};key satisfies the rbs condition
+rbs_test_flag_negated;other_key;;;v1;{};key not in segment
+always_on_if_prerequisite;bilal@split.io;;;on;{}
+always_on_if_prerequisite;emi@split.io;;;off;{}
+always_v1_if_prerequisite;bilal@split.io;;;v1;{}
+always_v1_if_prerequisite;emi@split.io;;;v2;{}
 non_existent_config;user1;bucket1;{};control;{}
 split_with_config;;;;o.n;{"color":"brown","dimensions":{"height":12,"width":14},"text":{"inner":"click me"}}
 qc_team;;;;no;{}
@@ -201,9 +216,7 @@ config_equal_to_boolean;;;;off;{}
 non_existent_config;;;;control;{}
 rbs_test_config;;;;v3;{}
 rbs_test_config_negated;;;;v3;{}
-rbs_test_flag;bilal@split.io;;;v2;{}
-rbs_test_flag;emi@split.io;;;v2;{}
 rbs_test_flag;;;;off;{}
-always_on_if_prerequisite;bilal@split.io;;;off;{}
-always_on_if_prerequisite;emi@split.io;;;off;{}
+rbs_test_flag_negated;;;;off;{}
 always_on_if_prerequisite;;;;off;{}
+always_v1_if_prerequisite;;;;v2;{}

@@ -6,6 +6,9 @@
     "updated": [
       {
         "identifier": "qc_team",
+        "trafficTypeName": "user",
+        "sets": null,
+        "impressionsDisabled": null,
         "variants": {
           "yes": {},
           "no": {}
@@ -13,6 +16,7 @@
         "targeting": {
           "default": "no",
           "seed": -1984784937,
+          "prerequisites": null,
           "conditions": [
             {
               "partitions": [
@@ -65,6 +69,7 @@
         "targeting": {
           "default": "not_allowed",
           "seed": 104328192,
+          "prerequisites": [],
           "conditions": [
             {
               "partitions": [
@@ -1829,7 +1834,66 @@
               ]
             }
           ]
-        }
+        },
+        "sets": [],
+        "impressionsDisabled": false
+      },
+      {
+        "identifier": "rbs_test_flag_negated",
+        "variants": {},
+        "changeNumber": 10,
+        "targeting": {
+          "default": "off",
+          "seed": -286617921,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1828377380,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "not in rule based segment test_rule_based_segment",
+              "partitions": [
+                {
+                  "variant": "v1",
+                  "size": 100
+                },
+                {
+                  "variant": "v2",
+                  "size": 0
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "IN_RULE_BASED_SEGMENT",
+                  "negate": true,
+                  "data": {
+                    "value": "test_rule_based_segment"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "v1",
+                  "size": 0
+                },
+                {
+                  "variant": "v2",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        },
+        "sets": [],
+        "impressionsDisabled": false
       },
       {
         "identifier": "always_on_if_prerequisite",
@@ -1863,31 +1927,119 @@
             }
           ]
         }
-      }
-    ]
-  },
-  "rbs": {
-    "since": -1,
-    "till": 1457552620999,
-    "removed": null,
-    "updated": [
+      },
       {
-        "identifier": "test_rule_based_segment",
-        "trafficTypeName": "user",
+        "identifier": "whitelist_test_flag",
+        "variants": {},
         "changeNumber": 10,
         "targeting": {
+          "default": "off",
+          "seed": -286617921,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1828377380,
           "conditions": [
             {
               "type": "ROLLOUT",
-              "combiner": "AND",
-              "partitions": [],
+              "label": "in rule based segment test_rule_based_segment",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 100
+                }
+              ],
               "matchers": [
                 {
                   "type": "WHITELIST",
                   "data": {
                     "values": [
-                      "test_user@split.io",
-                      "another_test@split.io"
+                      "bilal@split.io",
+                      "gaston@split.io",
+                      "nadia@split.io"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [
+                {
+                  "variant": "on",
+                  "size": 0
+                },
+                {
+                  "variant": "off",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        },
+        "sets": [],
+        "impressionsDisabled": false
+      },
+      {
+        "orgId": null,
+        "environment": null,
+        "trafficTypeId": null,
+        "trafficTypeName": "account",
+        "identifier": "always_v1_if_prerequisite",
+        "variants": {},
+        "targeting": {
+          "default": "v2",
+          "seed": -790401604,
+          "trafficAllocation": 100,
+          "trafficAllocationSeed": 1828377380,
+          "prerequisites": [
+            {
+              "n": "whitelist_test_flag",
+              "ts": [
+                "on"
+              ]
+            }
+          ],
+          "conditions": [
+            {
+              "partitions": [
+                {
+                  "variant": "v1",
+                  "size": 100
+                }
+              ],
+              "matchers": [
+                {
+                  "type": "ALL_KEYS"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "rbs": {
+    "till": 100,
+    "since": -1,
+    "removed": null,
+    "updated": [
+      {
+        "identifier": "test_rule_based_segment",
+        "changeNumber": 5,
+        "targeting": {
+          "conditions": [
+            {
+              "matchers": [
+                {
+                  "type": "ENDS_WITH",
+                  "data": {
+                    "values": [
+                      "@split.io"
                     ]
                   }
                 }
@@ -1895,8 +2047,16 @@
             }
           ],
           "excluded": {
-            "keys": [],
-            "segments": []
+            "keys": [
+              "mauro@split.io",
+              "gaston@split.io"
+            ],
+            "segments": [
+              {
+                "type": "standard",
+                "name": "segment_excluded_by_rbs"
+              }
+            ]
           }
         }
       }

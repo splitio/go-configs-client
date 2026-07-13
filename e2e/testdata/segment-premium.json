@@ -1,0 +1,10 @@
+{
+  "name": "premium",
+  "since": -1,
+  "till": 2000,
+  "added": [
+    "user-premium-001",
+    "user-premium-002"
+  ],
+  "removed": []
+}
