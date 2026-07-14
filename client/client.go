@@ -246,7 +246,7 @@ func setupInMemoryClient(
 
 	// Create tasks using unified polling/push rates
 	splitTasks := synchronizer.SplitTasks{
-		SplitSyncTask:      tasks.NewFetchSplitsTask(workers.SplitUpdater, cfg.TaskPeriods.PollingRate, logger),
+		SplitSyncTask:      NewFetchConfigsWithSegmentsTask(workers.SplitUpdater, workers.SegmentUpdater, segmentsStorage, cfg.TaskPeriods.PollingRate, logger),
 		SegmentSyncTask:    tasks.NewFetchSegmentsTask(workers.SegmentUpdater, cfg.TaskPeriods.PollingRate, defaultSegmentWorkers, defaultSegmentQueueSize, logger, dummyHC),
 		EventSyncTask:      tasks.NewRecordEventsTask(workers.EventRecorder, advanced.EventsBulkSize, cfg.TaskPeriods.PushRate, logger),
 		ImpressionSyncTask: tasks.NewRecordImpressionsTask(workers.ImpressionRecorder, cfg.TaskPeriods.PushRate, logger, advanced.ImpressionsBulkSize),
