@@ -1,8 +1,5 @@
-1.0.0-beta2 (Jul XX, 2026)
- - Added rule-based segments support
-   - Parse and convert RBS from API response
-   - Track rbSince/rbTill separately for incremental updates
-   - Full integration with commons evaluator and storage
+1.0.0-beta2 (Jul 27, 2026)
+ - Add support for standard and rule-based segments.
 
 1.0.0-beta1 (Jul 1, 2026)
  - Initial public release.

@@ -260,8 +260,12 @@ func (f *HTTPConfigsFetcher) Fetch(fetchOptions *service.FlagRequestParams) (dto
 		return nil, err
 	}
 
-	// Update lastRBTill for next fetch
-	f.lastRBTill = result.RBTill()
+	// Update lastRBTill for next fetch, but only when the response includes RBS data.
+	// When rbs is absent from the response, RBTill() returns 0 (Go zero-value), and
+	// overwriting lastRBTill would cause the next fetch to send rbSince=-1 (first-fetch sentinel).
+	if rbTill := result.RBTill(); rbTill != 0 {
+		f.lastRBTill = rbTill
+	}
 
 	return result, nil
 }

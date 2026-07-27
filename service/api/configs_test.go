@@ -1005,4 +1005,65 @@ func TestHTTPConfigsFetcherWithRBS(t *testing.T) {
 			t.Errorf("expected 2 fetches, got %d", fetchCount)
 		}
 	})
+
+	t.Run("preserves lastRBTill when rbs field is absent from response", func(t *testing.T) {
+		// Regression test: when a poll response omits the rbs field entirely, the Go
+		// zero-value (0) was overwriting lastRBTill, causing the next fetch to send
+		// rbSince=-1 (first-fetch sentinel) instead of the previously seen rbTill.
+		fetchCount := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fetchCount++
+			rbSince := r.URL.Query().Get("rbSince")
+
+			var response string
+			switch fetchCount {
+			case 1:
+				// First fetch: rbs present, rbSince=-1
+				if rbSince != "-1" {
+					t.Errorf("fetch 1: expected rbSince=-1, got %s", rbSince)
+				}
+				response = `{
+					"configs": {"updated": [], "removed": [], "since": -1, "till": 100},
+					"rbs": {"updated": [], "removed": [], "since": -1, "till": 2000}
+				}`
+			case 2:
+				// Second fetch: rbs absent from response, rbSince should be 2000
+				if rbSince != "2000" {
+					t.Errorf("fetch 2: expected rbSince=2000, got %s", rbSince)
+				}
+				// Response omits the rbs field entirely
+				response = `{
+					"configs": {"updated": [], "removed": [], "since": 100, "till": 200}
+				}`
+			case 3:
+				// Third fetch: rbSince must still be 2000, not reset to -1
+				if rbSince != "2000" {
+					t.Errorf("fetch 3: expected rbSince=2000 (preserved), got %s", rbSince)
+				}
+				response = `{
+					"configs": {"updated": [], "removed": [], "since": 200, "till": 300}
+				}`
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{SdkURL: server.URL}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher("test-api-key", cfg, logging.NewLogger(nil), dtos.Metadata{SDKVersion: "GoConfigs-1.0.0"}, mockAuth)
+
+		for i, since := range []int64{-1, 100, 200} {
+			_, err := fetcher.Fetch(service.MakeFlagRequestParams().WithChangeNumber(since))
+			if err != nil {
+				t.Fatalf("fetch %d failed: %v", i+1, err)
+			}
+		}
+
+		if fetchCount != 3 {
+			t.Errorf("expected 3 fetches, got %d", fetchCount)
+		}
+	})
 }
