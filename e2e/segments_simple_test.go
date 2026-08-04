@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/splitio/go-configs-client/v1/client"
-	"github.com/splitio/go-configs-client/v1/settings"
+	"github.com/splitio/go-configs-client/client"
+	"github.com/splitio/go-configs-client/settings"
 )
 
 // TestSegmentFetchSimple tests segment fetching in isolation

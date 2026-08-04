@@ -1,4 +1,4 @@
-module github.com/splitio/go-configs-client/v1
+module github.com/splitio/go-configs-client
 
 go 1.22.5
 

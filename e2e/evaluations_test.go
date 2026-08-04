@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/splitio/go-configs-client/v1/client"
-	"github.com/splitio/go-configs-client/v1/settings"
+	"github.com/splitio/go-configs-client/client"
+	"github.com/splitio/go-configs-client/settings"
 )
 
 // TestEvaluations runs the full e2e test suite using evaluations.configs.json and evaluations.expected-configs.csv
