@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/splitio/go-configs-client/auth"
-	configAPI "github.com/splitio/go-configs-client/service/api"
-	"github.com/splitio/go-configs-client/settings"
-	"github.com/splitio/go-configs-client/version"
+	"github.com/splitio/go-configs-client/v1/auth"
+	configAPI "github.com/splitio/go-configs-client/v1/service/api"
+	"github.com/splitio/go-configs-client/v1/settings"
+	"github.com/splitio/go-configs-client/v1/version"
 	"github.com/splitio/go-split-commons/v10/conf"
 	"github.com/splitio/go-split-commons/v10/dtos"
 	"github.com/splitio/go-split-commons/v10/engine"
@@ -22,6 +22,7 @@ import (
 	"github.com/splitio/go-split-commons/v10/healthcheck/application"
 	"github.com/splitio/go-split-commons/v10/provisional"
 	"github.com/splitio/go-split-commons/v10/provisional/strategy"
+	"github.com/splitio/go-split-commons/v10/service"
 	commonsAPI "github.com/splitio/go-split-commons/v10/service/api"
 	"github.com/splitio/go-split-commons/v10/service/api/specs"
 	"github.com/splitio/go-split-commons/v10/storage"
@@ -245,7 +246,7 @@ func setupInMemoryClient(
 
 	// Create tasks using unified polling/push rates
 	splitTasks := synchronizer.SplitTasks{
-		SplitSyncTask:      tasks.NewFetchSplitsTask(workers.SplitUpdater, cfg.TaskPeriods.PollingRate, logger),
+		SplitSyncTask:      NewFetchConfigsWithSegmentsTask(workers.SplitUpdater, workers.SegmentUpdater, segmentsStorage, cfg.TaskPeriods.PollingRate, logger),
 		SegmentSyncTask:    tasks.NewFetchSegmentsTask(workers.SegmentUpdater, cfg.TaskPeriods.PollingRate, defaultSegmentWorkers, defaultSegmentQueueSize, logger, dummyHC),
 		EventSyncTask:      tasks.NewRecordEventsTask(workers.EventRecorder, advanced.EventsBulkSize, cfg.TaskPeriods.PushRate, logger),
 		ImpressionSyncTask: tasks.NewRecordImpressionsTask(workers.ImpressionRecorder, cfg.TaskPeriods.PushRate, logger, advanced.ImpressionsBulkSize),
@@ -761,27 +762,82 @@ func createImpressionManager(
 	return provisional.NewImpressionManager(processStrategy)
 }
 
+// configAPIClients holds all API clients for the configs SDK
+type configAPIClients struct {
+	SplitFetcher       service.SplitFetcher
+	SegmentFetcher     service.SegmentFetcher
+	EventRecorder      service.EventsRecorder
+	ImpressionRecorder service.ImpressionsRecorder
+	TelemetryRecorder  service.TelemetryRecorder
+	AuthClient         service.AuthClient
+}
+
 func newConfigAPI(
 	apikey string,
-	conf conf.AdvancedConfig,
+	cfg conf.AdvancedConfig,
 	logger logging.LoggerInterface,
 	metadata dtos.Metadata,
 	authProvider auth.AuthProvider,
-) *commonsAPI.SplitAPI {
+) configAPIClients {
+	// Create configs fetcher
+	configsFetcher := configAPI.NewHTTPConfigsFetcher(
+		apikey,
+		cfg,
+		logger,
+		metadata,
+		authProvider,
+	)
+
+	// Create segment fetcher
+	segmentFetcher := configAPI.NewSegmentFetcher(
+		authProvider,
+		logger,
+		cfg,
+		metadata,
+	)
+
 	// For impressions and events recorders, append /api to EventsURL
 	// Commons library uses /testImpressions/bulk and /events/bulk (without /api prefix)
 	// But configs SDK needs to use /api prefix for consistency with auth and configs endpoints
-	eventsConf := conf
-	eventsConf.EventsURL = conf.EventsURL + "/api"
+	eventsConf := cfg
+	eventsConf.EventsURL = cfg.EventsURL + "/api"
 
-	return &commonsAPI.SplitAPI{
-		AuthClient:          commonsAPI.NewAuthAPIClient(apikey, conf, logger, metadata),
-		SplitFetcher:        configAPI.NewHTTPConfigsFetcher(apikey, conf, logger, metadata, authProvider),
-		SegmentFetcher:      commonsAPI.NewHTTPSegmentFetcher(apikey, conf, logger, metadata),
-		ImpressionRecorder:  commonsAPI.NewHTTPImpressionRecorder(apikey, eventsConf, logger),
-		EventRecorder:       commonsAPI.NewHTTPEventsRecorder(apikey, eventsConf, logger),
-		TelemetryRecorder:   commonsAPI.NewHTTPTelemetryRecorder(apikey, conf, logger),
-		LargeSegmentFetcher: commonsAPI.NewHTTPLargeSegmentFetcher(apikey, conf, logger, metadata),
+	// Create event recorder
+	eventRecorder := commonsAPI.NewHTTPEventsRecorder(
+		apikey,
+		eventsConf,
+		logger,
+	)
+
+	// Create impression recorder
+	impressionRecorder := commonsAPI.NewHTTPImpressionRecorder(
+		apikey,
+		eventsConf,
+		logger,
+	)
+
+	// Create telemetry recorder
+	telemetryRecorder := commonsAPI.NewHTTPTelemetryRecorder(
+		apikey,
+		cfg,
+		logger,
+	)
+
+	// Create auth client
+	authClient := commonsAPI.NewAuthAPIClient(
+		apikey,
+		cfg,
+		logger,
+		metadata,
+	)
+
+	return configAPIClients{
+		SplitFetcher:       configsFetcher,
+		SegmentFetcher:     segmentFetcher,
+		EventRecorder:      eventRecorder,
+		ImpressionRecorder: impressionRecorder,
+		TelemetryRecorder:  telemetryRecorder,
+		AuthClient:         authClient,
 	}
 }
 

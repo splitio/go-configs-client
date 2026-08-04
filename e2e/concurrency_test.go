@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/splitio/go-configs-client/client"
-	"github.com/splitio/go-configs-client/settings"
+	"github.com/splitio/go-configs-client/v1/client"
+	"github.com/splitio/go-configs-client/v1/settings"
 )
 
 // TestConcurrentEvaluations verifies thread-safety of GetConfig under concurrent load
@@ -23,8 +23,8 @@ func TestConcurrentEvaluations(t *testing.T) {
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL
 	cfg.Advanced.QueueSize = 500000 // Large queue for high concurrency
-	cfg.BlockUntilReady = 5
-	cfg.LoggerConfig.LogLevel = 3 // ERROR level to reduce noise
+	cfg.BlockUntilReady = 15       // Increased timeout for segment synchronization
+	cfg.LoggerConfig.LogLevel = 3  // ERROR level to reduce noise
 
 	cli, err := client.NewClient("test-api-key", cfg)
 	if err != nil {

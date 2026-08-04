@@ -1,0 +1,12 @@
+{
+  "name": "employees",
+  "since": -1,
+  "till": 1000,
+  "added": [
+    "bilal@split.io",
+    "emi@split.io",
+    "gaston@split.io",
+    "nadia@split.io"
+  ],
+  "removed": []
+}

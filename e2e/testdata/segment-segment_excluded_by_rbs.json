@@ -1,0 +1,9 @@
+{
+  "name": "segment_excluded_by_rbs",
+  "since": -1,
+  "till": 1000,
+  "added": [
+    "emi@split.io"
+  ],
+  "removed": []
+}

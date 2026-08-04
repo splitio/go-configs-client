@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/splitio/go-configs-client/client"
-	"github.com/splitio/go-configs-client/settings"
+	"github.com/splitio/go-configs-client/v1/client"
+	"github.com/splitio/go-configs-client/v1/settings"
 )
 
 // TestEvaluations runs the full e2e test suite using evaluations.configs.json and evaluations.expected-configs.csv
@@ -27,8 +27,8 @@ func TestEvaluations(t *testing.T) {
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL
 	cfg.Advanced.QueueSize = 250000
-	cfg.BlockUntilReady = 5
-	cfg.LoggerConfig.LogLevel = 2 // WARNING level to reduce noise
+	cfg.BlockUntilReady = 15       // Increased timeout for segment synchronization
+	cfg.LoggerConfig.LogLevel = 2  // WARNING level to reduce noise
 
 	cli, err := client.NewClient("test-api-key", cfg)
 	if err != nil {
@@ -89,8 +89,8 @@ func TestTrafficAllocation(t *testing.T) {
 	cfg.Advanced.AuthServiceURL = server.URL
 	cfg.Advanced.EventsURL = server.URL
 	cfg.Advanced.QueueSize = 250000
-	cfg.BlockUntilReady = 5
-	cfg.LoggerConfig.LogLevel = 2 // WARNING level to reduce noise
+	cfg.BlockUntilReady = 15       // Increased timeout for segment synchronization
+	cfg.LoggerConfig.LogLevel = 2  // WARNING level to reduce noise
 
 	cli, err := client.NewClient("test-api-key", cfg)
 	if err != nil {
@@ -323,6 +323,7 @@ func setupMockServer(t *testing.T, configsFile string) *httptest.Server {
 	till := int64(configs["till"].(float64))
 
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Logf("[MOCK] %s %s", r.Method, r.URL.String())
 		switch {
 		// Mock auth endpoint
 		case strings.Contains(r.URL.Path, "/auth"):
@@ -345,12 +346,31 @@ func setupMockServer(t *testing.T, configsFile string) *httptest.Server {
 			w.WriteHeader(http.StatusOK)
 			fmt.Fprintf(w, `{"configs":{"since":%d,"till":%d,"updated":[],"removed":[]}}`, till, till)
 
-		// Segments and rule-based segments are NOT supported in MS1
-		// The SDK should not call these endpoints, but if it does, return an error
+		// Mock segment endpoint - serve segment data from testdata
 		case strings.Contains(r.URL.Path, "/segmentChanges") || strings.Contains(r.URL.Path, "/v1/segmentChanges"):
+			// Extract segment name from URL path and since parameter
+			// Path format: /api/v1/segmentChanges/{segmentName}?since={changeNumber}
+			parts := strings.Split(r.URL.Path, "/")
+			segmentName := parts[len(parts)-1]
+			since := r.URL.Query().Get("since")
+
 			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotImplemented)
-			w.Write([]byte(`{"error":"Segments are not supported in MS1"}`))
+			w.WriteHeader(http.StatusOK)
+
+			// If since=-1, this is initial fetch - load data from file
+			if since == "-1" {
+				segmentFile := fmt.Sprintf("testdata/segment-%s.json", segmentName)
+				segmentData, err := os.ReadFile(segmentFile)
+				if err != nil {
+					// Segment file not found - return empty segment
+					fmt.Fprintf(w, `{"name":"%s","since":-1,"till":1000,"added":[],"removed":[]}`, segmentName)
+					return
+				}
+				w.Write(segmentData)
+			} else {
+				// Incremental fetch - no changes, return empty arrays with same since/till
+				fmt.Fprintf(w, `{"name":"%s","since":%s,"till":%s,"added":[],"removed":[]}`, segmentName, since, since)
+			}
 
 		// Mock events endpoint
 		case strings.Contains(r.URL.Path, "/events/bulk"):

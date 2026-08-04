@@ -2,7 +2,8 @@ package dtos
 
 // ConfigsResponseDTO represents the top-level response from the Configs API
 type ConfigsResponseDTO struct {
-	Configs ConfigsDTO `json:"configs"`
+	Configs ConfigsDTO           `json:"configs"`
+	RBS     RuleBasedSegmentsDTO `json:"rbs"`
 }
 
 // ConfigsDTO represents the response from the Configs API containing all configs.
@@ -12,6 +13,44 @@ type ConfigsDTO struct {
 	Removed []string    `json:"removed"`
 	Since   int64       `json:"since"`
 	Till    int64       `json:"till"`
+}
+
+// RuleBasedSegmentsDTO represents the RBS section from the Configs API.
+// It has the same structure as ConfigsDTO (incremental updates).
+type RuleBasedSegmentsDTO struct {
+	Type    string                   `json:"type"`
+	Updated []RuleBasedSegmentAPIDTO `json:"updated"`
+	Removed []string                 `json:"removed"`
+	Since   int64                    `json:"since"`
+	Till    int64                    `json:"till"`
+}
+
+// RuleBasedSegmentAPIDTO represents a single rule-based segment from the Configs API.
+// The API format differs from commons format and requires conversion via ConvertRBSToDTO.
+type RuleBasedSegmentAPIDTO struct {
+	Identifier      string           `json:"identifier"`
+	TrafficTypeName string           `json:"trafficTypeName"`
+	ChangeNumber    int64            `json:"changeNumber"`
+	Targeting       *RBSTargetingDTO `json:"targeting,omitempty"`
+}
+
+// RBSTargetingDTO contains the targeting rules for a rule-based segment.
+// Conditions and excluded keys/segments determine segment membership.
+type RBSTargetingDTO struct {
+	Conditions []ConfigConditionDTO `json:"conditions"` // Reuse existing config condition structure
+	Excluded   ExcludedDTO          `json:"excluded"`
+}
+
+// ExcludedDTO represents keys and segments that are explicitly excluded from a rule-based segment.
+type ExcludedDTO struct {
+	Keys     []string             `json:"keys"`
+	Segments []ExcludedSegmentDTO `json:"segments"`
+}
+
+// ExcludedSegmentDTO represents a reference to another segment that is excluded.
+type ExcludedSegmentDTO struct {
+	Type string `json:"type"` // e.g., "rule-based"
+	Name string `json:"name"`
 }
 
 // ConfigDTO represents a single configuration (internally called a "directive").
