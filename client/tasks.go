@@ -32,10 +32,9 @@ func NewFetchConfigsWithSegmentsTask(
 		// Check which segments need to be fetched (not already in storage)
 		segmentsToFetch := []string{}
 		for _, segmentName := range result.ReferencedSegments {
-			// Check if segment already exists in storage
-			exists, _ := segmentStorage.SegmentContainsKey(segmentName, "")
-			if !exists {
-				// Segment doesn't exist, need to fetch it
+			// -1 means never fetched (MMSegmentStorage returns -1 when segment is absent)
+			cn, _ := segmentStorage.ChangeNumber(segmentName)
+			if cn == -1 {
 				segmentsToFetch = append(segmentsToFetch, segmentName)
 			}
 		}

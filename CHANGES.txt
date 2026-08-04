@@ -1,4 +1,4 @@
-1.0.0-beta2 (Jul 27, 2026)
+1.0.0-beta2 (Aug 4, 2026)
  - Add support for standard and rule-based segments.
 
 1.0.0-beta1 (Jul 1, 2026)

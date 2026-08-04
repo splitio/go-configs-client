@@ -57,8 +57,10 @@ type mockSegmentStorage struct {
 }
 
 func (m *mockSegmentStorage) SegmentContainsKey(segmentName string, key string) (bool, error) {
-	exists := m.segments[segmentName]
-	return exists, nil
+	if keys, ok := m.segments[segmentName]; ok && keys {
+		return true, nil
+	}
+	return false, nil
 }
 
 func (m *mockSegmentStorage) SegmentKeysCount() int64 {
@@ -66,7 +68,10 @@ func (m *mockSegmentStorage) SegmentKeysCount() int64 {
 }
 
 func (m *mockSegmentStorage) ChangeNumber(segmentName string) (int64, error) {
-	return 0, nil
+	if m.segments[segmentName] {
+		return 1, nil
+	}
+	return -1, nil
 }
 
 func (m *mockSegmentStorage) Keys(segmentName string) *set.ThreadUnsafeSet {
@@ -122,8 +127,8 @@ func TestConfigsWithSegments_NoReferencedSegments(t *testing.T) {
 	// Simulate the task logic
 	if result != nil && len(result.ReferencedSegments) > 0 {
 		for _, segmentName := range result.ReferencedSegments {
-			exists, _ := segmentStorage.SegmentContainsKey(segmentName, "")
-			if !exists {
+			cn, _ := segmentStorage.ChangeNumber(segmentName)
+			if cn == -1 {
 				segmentUpdater.SynchronizeSegment(segmentName, nil)
 			}
 		}
@@ -154,8 +159,8 @@ func TestConfigsWithSegments_SegmentsAlreadyInStorage(t *testing.T) {
 	result, _ := configFetcher.SynchronizeSplits(nil)
 	if result != nil && len(result.ReferencedSegments) > 0 {
 		for _, segmentName := range result.ReferencedSegments {
-			exists, _ := segmentStorage.SegmentContainsKey(segmentName, "")
-			if !exists {
+			cn, _ := segmentStorage.ChangeNumber(segmentName)
+			if cn == -1 {
 				segmentUpdater.SynchronizeSegment(segmentName, nil)
 			}
 		}
@@ -186,8 +191,8 @@ func TestConfigsWithSegments_FetchNewSegments(t *testing.T) {
 	result, _ := configFetcher.SynchronizeSplits(nil)
 	if result != nil && len(result.ReferencedSegments) > 0 {
 		for _, segmentName := range result.ReferencedSegments {
-			exists, _ := segmentStorage.SegmentContainsKey(segmentName, "")
-			if !exists {
+			cn, _ := segmentStorage.ChangeNumber(segmentName)
+			if cn == -1 {
 				segmentUpdater.SynchronizeSegment(segmentName, nil)
 			}
 		}
@@ -243,8 +248,8 @@ func TestConfigsWithSegments_SegmentSyncError(t *testing.T) {
 	result, _ := configFetcher.SynchronizeSplits(nil)
 	if result != nil && len(result.ReferencedSegments) > 0 {
 		for _, segmentName := range result.ReferencedSegments {
-			exists, _ := segmentStorage.SegmentContainsKey(segmentName, "")
-			if !exists {
+			cn, _ := segmentStorage.ChangeNumber(segmentName)
+			if cn == -1 {
 				segmentUpdater.SynchronizeSegment(segmentName, nil)
 				// Task continues even on error
 			}
