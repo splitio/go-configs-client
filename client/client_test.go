@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	localDtos "github.com/splitio/go-configs-client/dtos"
 	"github.com/splitio/go-configs-client/settings"
 	"github.com/splitio/go-split-commons/v10/dtos"
 	"github.com/splitio/go-split-commons/v10/engine/evaluator"
@@ -1307,6 +1308,68 @@ func TestTrackAfterDestroy(t *testing.T) {
 
 		if result {
 			t.Error("expected Track to return false after destroy")
+		}
+	})
+}
+
+func TestConfigType(t *testing.T) {
+	logger := logging.NewLogger(nil)
+
+	// newClientWithSplits builds a test client whose split storage is seeded with the given
+	// definitions, so configType can read type/subtype back from storage.
+	newClientWithSplits := func(defs ...dtos.SplitDTO) *ConfigsClientImpl {
+		client := createTestClient(true, nil, logger, &mockEvaluator{})
+		store := mutexmap.NewMMSplitStorage(flagsets.NewFlagSetFilter([]string{}))
+		store.Update(defs, nil, 1)
+		client.storages.splits = store
+		return client
+	}
+
+	t.Run("returns type/subtype for a known AI config", func(t *testing.T) {
+		client := newClientWithSplits(dtos.SplitDTO{
+			Name:    "ai-config",
+			Status:  "ACTIVE",
+			Type:    string(localDtos.ConfigTypeAI),
+			Subtype: string(localDtos.ConfigSubtypeLLMCall),
+		})
+
+		info := client.configType("ai-config")
+		if info.Type != localDtos.ConfigTypeAI {
+			t.Errorf("expected type %q, got %q", localDtos.ConfigTypeAI, info.Type)
+		}
+		if info.Subtype != localDtos.ConfigSubtypeLLMCall {
+			t.Errorf("expected subtype %q, got %q", localDtos.ConfigSubtypeLLMCall, info.Subtype)
+		}
+	})
+
+	t.Run("standard config (empty type) reports standard", func(t *testing.T) {
+		client := newClientWithSplits(dtos.SplitDTO{Name: "std", Status: "ACTIVE"})
+
+		info := client.configType("std")
+		if info.Type != localDtos.ConfigTypeStandard {
+			t.Errorf("expected type %q, got %q", localDtos.ConfigTypeStandard, info.Type)
+		}
+		if info.Subtype != "" {
+			t.Errorf("expected empty subtype, got %q", info.Subtype)
+		}
+	})
+
+	t.Run("defaults to standard for a name not in storage", func(t *testing.T) {
+		client := newClientWithSplits()
+
+		info := client.configType("never-seen")
+		if info.Type != localDtos.ConfigTypeStandard {
+			t.Errorf("expected type %q, got %q", localDtos.ConfigTypeStandard, info.Type)
+		}
+	})
+
+	t.Run("defaults to standard when no storage is wired", func(t *testing.T) {
+		client := createTestClient(true, nil, logger, &mockEvaluator{})
+		// client.storages.splits left nil
+
+		info := client.configType("anything")
+		if info.Type != localDtos.ConfigTypeStandard {
+			t.Errorf("expected type %q, got %q", localDtos.ConfigTypeStandard, info.Type)
 		}
 	})
 }

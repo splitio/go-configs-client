@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/splitio/go-configs-client/auth"
+	localDtos "github.com/splitio/go-configs-client/dtos"
 	"github.com/splitio/go-split-commons/v10/conf"
 	"github.com/splitio/go-split-commons/v10/dtos"
 	"github.com/splitio/go-split-commons/v10/service"
@@ -1066,4 +1067,143 @@ func TestHTTPConfigsFetcherWithRBS(t *testing.T) {
 			t.Errorf("expected 3 fetches, got %d", fetchCount)
 		}
 	})
+}
+
+func TestHTTPConfigsFetcherTypeClassification(t *testing.T) {
+	logger := logging.NewLogger(nil)
+
+	t.Run("carries type/subtype onto every stored definition", func(t *testing.T) {
+		// A mix of standard, AI (llm_call), AI with an implicit subtype, and AI with an unsupported
+		// subtype. Per the spec appendix, none are dropped at storage time; all are stored and each
+		// carries its type/subtype on the resulting SplitDTO.
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			response := `{
+				"configs": {
+					"updated": [
+						{"identifier": "standard-config", "changeNumber": 1, "default": "off", "variants": {"off": {}}},
+						{"identifier": "ai-config", "type": "ai", "subtype": "llm_call", "changeNumber": 1, "default": "off", "variants": {"off": {}}},
+						{"identifier": "ai-implicit", "type": "ai", "changeNumber": 1, "default": "off", "variants": {"off": {}}},
+						{"identifier": "ai-unsupported", "type": "ai", "subtype": "future_kind", "changeNumber": 1, "default": "off", "variants": {"off": {}}}
+					],
+					"since": 0,
+					"till": 100
+				}
+			}`
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{SdkURL: server.URL}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher("test-api-key", cfg, logger, dtos.Metadata{SDKVersion: "GoConfigs-1.0.0"}, mockAuth)
+
+		result, err := fetcher.Fetch(service.MakeFlagRequestParams().WithChangeNumber(0))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		// Nothing dropped: all four configs are in the single definitions list.
+		if got := len(result.FeatureFlags()); got != 4 {
+			t.Fatalf("expected 4 stored configs (none dropped), got %d", got)
+		}
+
+		byName := make(map[string]dtos.SplitDTO)
+		for _, def := range result.FeatureFlags() {
+			byName[def.Name] = def
+		}
+
+		cases := []struct {
+			name    string
+			typ     string
+			subtype string
+		}{
+			// standard configs default type to "standard" with no subtype
+			{"standard-config", string(localDtos.ConfigTypeStandard), ""},
+			{"ai-config", string(localDtos.ConfigTypeAI), string(localDtos.ConfigSubtypeLLMCall)},
+			{"ai-implicit", string(localDtos.ConfigTypeAI), string(localDtos.ConfigSubtypeLLMCall)}, // subtype defaults to llm_call
+			{"ai-unsupported", string(localDtos.ConfigTypeAI), "future_kind"},
+		}
+		for _, c := range cases {
+			def, ok := byName[c.name]
+			if !ok {
+				t.Errorf("%s: expected the config to be stored", c.name)
+				continue
+			}
+			if def.Type != c.typ {
+				t.Errorf("%s: expected type %q, got %q", c.name, c.typ, def.Type)
+			}
+			if def.Subtype != c.subtype {
+				t.Errorf("%s: expected subtype %q, got %q", c.name, c.subtype, def.Subtype)
+			}
+		}
+	})
+
+	t.Run("removed configs come back as ARCHIVED placeholders", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			response := `{
+				"configs": {"updated": [], "removed": ["gone"], "since": 100, "till": 200}
+			}`
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, response)
+		}))
+		defer server.Close()
+
+		cfg := conf.AdvancedConfig{SdkURL: server.URL}
+		mockAuth := &mockAuthProvider{}
+		fetcher := NewHTTPConfigsFetcher("test-api-key", cfg, logger, dtos.Metadata{SDKVersion: "GoConfigs-1.0.0"}, mockAuth)
+
+		result, err := fetcher.Fetch(service.MakeFlagRequestParams().WithChangeNumber(100))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		defs := result.FeatureFlags()
+		if len(defs) != 1 {
+			t.Fatalf("expected 1 ARCHIVED placeholder, got %d", len(defs))
+		}
+		if defs[0].Name != "gone" || defs[0].Status != "ARCHIVED" {
+			t.Errorf("expected ARCHIVED placeholder for 'gone', got name=%q status=%q", defs[0].Name, defs[0].Status)
+		}
+	})
+}
+
+func TestNormalizeTill(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    int64
+		expected int64
+	}{
+		{
+			name:     "till=0 is normalized to -1",
+			input:    0,
+			expected: -1,
+		},
+		{
+			name:     "positive till values are preserved",
+			input:    1234567890,
+			expected: 1234567890,
+		},
+		{
+			name:     "negative till values are preserved",
+			input:    -1,
+			expected: -1,
+		},
+		{
+			name:     "large till values are preserved",
+			input:    9999999999,
+			expected: 9999999999,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := normalizeTill(tt.input)
+			if result != tt.expected {
+				t.Errorf("normalizeTill(%d) = %d, want %d", tt.input, result, tt.expected)
+			}
+		})
+	}
 }

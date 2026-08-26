@@ -19,7 +19,7 @@ const (
 	DefaultAuthFetchAttemptPeriod     = 2 * time.Hour
 
 	// HTTP endpoints - v3 with capabilities for configs
-	AuthEndpointPath = "/api/v3/auth?capabilities=config"
+	AuthEndpointPath = "/api/v3/auth?capabilities=config,aiconfig"
 )
 
 // HTTPCredentialFetcher fetches credentials from the Split auth service

@@ -281,11 +281,14 @@ func (f *HTTPConfigsFetcher) convertToDefinitionResponse(
 	rbsResponse localDtos.RuleBasedSegmentsDTO,
 	previousChangeNumber int64,
 ) (dtos.FFResponse, error) {
-	// Pre-allocate space for both updated and removed configs
+	// Standard and AI configs share a single storage. Each config's type/subtype is carried onto
+	// the SplitDTO by ConvertConfigToDefinition, so it survives storage and evaluation (the commons
+	// SplitDTO now has type/subtype fields). Removed configs become ARCHIVED placeholders the
+	// synchronizer uses to evict them.
 	definitions := make([]dtos.SplitDTO, 0, len(configsResponse.Updated)+len(configsResponse.Removed))
 	conversionErrors := 0
 
-	// Process updated configs (convert to ACTIVE definitions)
+	// Process updated configs (convert to ACTIVE definitions).
 	for _, config := range configsResponse.Updated {
 		definition, err := localDtos.ConvertConfigToDefinition(config)
 		if err != nil {
@@ -293,11 +296,11 @@ func (f *HTTPConfigsFetcher) convertToDefinitionResponse(
 			conversionErrors++
 			continue
 		}
+
 		definitions = append(definitions, *definition)
 	}
 
-	// Process removed configs (convert to ARCHIVED definitions)
-	// The commons synchronizer will automatically remove ARCHIVED definitions from storage
+	// Process removed configs (convert to ARCHIVED definitions).
 	for _, configName := range configsResponse.Removed {
 		if configName == "" {
 			f.logger.Warning("Skipping empty config name in removed list")
@@ -364,8 +367,17 @@ func (f *HTTPConfigsFetcher) convertToDefinitionResponse(
 
 	// Use the till from the API response
 	// The API returns since/till to track incremental fetches
-	till := configsResponse.Till
+	// Normalize till=0 to -1 (never synced sentinel) to prevent clobbering the initial state
+	till := normalizeTill(configsResponse.Till)
 	since := configsResponse.Since
+
+	// For RBS, only normalize till if RBS data is present in the response.
+	// When RBS is absent, rbTill stays as 0 (Go zero-value), which signals to
+	// the preservation logic (line ~266) to skip updating lastRBTill.
+	rbTill := rbsResponse.Till
+	if len(rbsResponse.Updated) > 0 || len(rbsResponse.Removed) > 0 {
+		rbTill = normalizeTill(rbTill)
+	}
 
 	// Create a configs response with separate RBS tracking
 	response := &ConfigsDefinitionResponse{
@@ -374,7 +386,7 @@ func (f *HTTPConfigsFetcher) convertToDefinitionResponse(
 		since:             since,
 		till:              till,
 		rbSince:           rbsResponse.Since,
-		rbTill:            rbsResponse.Till,
+		rbTill:            rbTill,
 	}
 
 	f.logger.Debug(fmt.Sprintf("Converted %d configs and %d RBS (configs: since=%d till=%d, rbs: since=%d till=%d)",
@@ -383,6 +395,16 @@ func (f *HTTPConfigsFetcher) convertToDefinitionResponse(
 		rbsResponse.Since, rbsResponse.Till))
 
 	return response, nil
+}
+
+// normalizeTill converts till=0 to -1 (the "never synced" sentinel).
+// till=0 never happens legitimately (it's an epoch-millis cursor); treating it as -1
+// prevents it from clobbering the initial state and ensures the next poll re-requests from scratch.
+func normalizeTill(till int64) int64 {
+	if till == 0 {
+		return -1
+	}
+	return till
 }
 
 // ConfigsDefinitionResponse implements dtos.FFResponse for configs

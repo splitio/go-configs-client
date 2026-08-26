@@ -26,8 +26,8 @@ func TestConfigsAuthAPIClient(t *testing.T) {
 			}
 
 			// Verify capabilities parameter
-			if r.URL.Query().Get("capabilities") != "config" {
-				t.Errorf("Expected capabilities=config, got: %s", r.URL.Query().Get("capabilities"))
+			if r.URL.Query().Get("capabilities") != "config,aiconfig" {
+				t.Errorf("Expected capabilities=config,aiconfig, got: %s", r.URL.Query().Get("capabilities"))
 			}
 
 			// Return a valid token response
@@ -69,7 +69,7 @@ func TestConfigsAuthAPIClient(t *testing.T) {
 			t.Error("No request was made to the server")
 		}
 
-		// The URL should be /api/v3/auth?capabilities=config
+		// The URL should be /api/v3/auth?capabilities=config,aiconfig
 		expectedPath := "/api/v3/auth"
 		if !strings.HasPrefix(receivedURL, expectedPath) {
 			t.Errorf("Expected URL to start with %s, got: %s", expectedPath, receivedURL)

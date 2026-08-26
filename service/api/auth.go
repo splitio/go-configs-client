@@ -30,7 +30,7 @@ func NewConfigsAuthAPIClient(apikey string, cfg conf.AdvancedConfig, logger logg
 
 // Authenticate performs authentication for configs API using v3 auth endpoint with capabilities
 func (a *ConfigsAuthAPIClient) Authenticate() (*dtos.Token, error) {
-	raw, err := a.client.Get("/api/v3/auth?capabilities=config", a.fetchOptions)
+	raw, err := a.client.Get("/api/v3/auth?capabilities=config,aiconfig", a.fetchOptions)
 	if err != nil {
 		a.logger.Error("Error while authenticating for configs", err)
 		return nil, err

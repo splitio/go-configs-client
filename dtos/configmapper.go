@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/splitio/go-split-commons/v10/dtos"
+	"github.com/splitio/go-split-commons/v10/engine/evaluator/impressionlabels"
 )
 
 const (
@@ -147,6 +148,11 @@ func ConvertConfigToDefinition(config ConfigDTO) (*dtos.SplitDTO, error) {
 		TrafficAllocation:     trafficAllocation,
 		TrafficAllocationSeed: trafficAllocationSeed,
 		Prerequisites:         prerequisites,
+		// Carry the config's classification onto the definition so it survives storage and
+		// evaluation. EffectiveType/EffectiveSubtype apply the wire defaults (empty type →
+		// standard; AI with empty subtype → llm_call).
+		Type:    string(config.EffectiveType()),
+		Subtype: string(config.EffectiveSubtype()),
 	}
 
 	return definition, nil
@@ -427,7 +433,9 @@ func createAllKeysCondition(defaultVariant string) dtos.ConditionDTO {
 				Size:      100,
 			},
 		},
-		Label: "",
+		// Matches unconditionally, mirroring a real condition list that falls through to the
+		// default treatment: same "default rule" label, not the empty string.
+		Label: impressionlabels.NoConditionMatched,
 	}
 }
 

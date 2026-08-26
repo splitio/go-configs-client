@@ -53,6 +53,32 @@ type ExcludedSegmentDTO struct {
 	Name string `json:"name"`
 }
 
+// ConfigType distinguishes a standard config from an AI config.
+// An absent/empty value on the wire means ConfigTypeStandard.
+type ConfigType string
+
+const (
+	ConfigTypeStandard ConfigType = "standard"
+	ConfigTypeAI       ConfigType = "ai"
+)
+
+// ConfigSubtype identifies the specific kind of AI config.
+// It only carries meaning when the config's type is ConfigTypeAI; on the wire, an absent/empty
+// value on an AI config means ConfigSubtypeLLMCall (the only value in Phase 1).
+type ConfigSubtype string
+
+const (
+	ConfigSubtypeLLMCall ConfigSubtype = "llm_call"
+)
+
+// ConfigTypeInfo is the classification of a stored config, read back from the definition after
+// evaluation. It is the hook a future GetAiConfig and the impression entity-type change use to
+// distinguish AI configs from standard ones.
+type ConfigTypeInfo struct {
+	Type    ConfigType
+	Subtype ConfigSubtype
+}
+
 // ConfigDTO represents a single configuration (internally called a "directive").
 // It includes the config identifier, targeting rules, variants, and the default variant.
 type ConfigDTO struct {
@@ -62,17 +88,40 @@ type ConfigDTO struct {
 	Default      string                 `json:"default"`
 	ChangeNumber int64                  `json:"changeNumber"`
 	Sets         []string               `json:"sets,omitempty"`
+	Type         ConfigType             `json:"type,omitempty"`
+	Subtype      ConfigSubtype          `json:"subtype,omitempty"`
+}
+
+// EffectiveType returns the config's type, defaulting to ConfigTypeStandard when unset.
+func (c ConfigDTO) EffectiveType() ConfigType {
+	if c.Type == "" {
+		return ConfigTypeStandard
+	}
+	return c.Type
+}
+
+// EffectiveSubtype returns the config's subtype, defaulting to ConfigSubtypeLLMCall when the
+// config is AI-typed and unset. For non-AI configs it returns "", since subtype only carries
+// meaning when EffectiveType() == ConfigTypeAI.
+func (c ConfigDTO) EffectiveSubtype() ConfigSubtype {
+	if c.EffectiveType() != ConfigTypeAI {
+		return ""
+	}
+	if c.Subtype == "" {
+		return ConfigSubtypeLLMCall
+	}
+	return c.Subtype
 }
 
 // TargetingDTO contains the targeting rules for a config.
 // When empty/nil, the default variant is returned for all users.
 type TargetingDTO struct {
-	Default               string                `json:"default"`
-	Seed                  int64                 `json:"seed"`
-	TrafficAllocation     int                   `json:"trafficAllocation"`
-	TrafficAllocationSeed int64                 `json:"trafficAllocationSeed"`
-	Conditions            []ConfigConditionDTO  `json:"conditions"`
-	Prerequisites         []PrerequisiteDTO     `json:"prerequisites,omitempty"`
+	Default               string               `json:"default"`
+	Seed                  int64                `json:"seed"`
+	TrafficAllocation     int                  `json:"trafficAllocation"`
+	TrafficAllocationSeed int64                `json:"trafficAllocationSeed"`
+	Conditions            []ConfigConditionDTO `json:"conditions"`
+	Prerequisites         []PrerequisiteDTO    `json:"prerequisites,omitempty"`
 }
 
 // PrerequisiteDTO represents a prerequisite config that must be satisfied.
@@ -83,11 +132,11 @@ type PrerequisiteDTO struct {
 
 // ConfigConditionDTO represents a targeting condition with type and matchers.
 type ConfigConditionDTO struct {
-	Type       string                 `json:"type"`
-	Combiner   string                 `json:"combiner"`
-	Label      string                 `json:"label,omitempty"`
-	Partitions []PartitionDTO         `json:"partitions"`
-	Matchers   []ConfigMatcherDTO     `json:"matchers"`
+	Type       string             `json:"type"`
+	Combiner   string             `json:"combiner"`
+	Label      string             `json:"label,omitempty"`
+	Partitions []PartitionDTO     `json:"partitions"`
+	Matchers   []ConfigMatcherDTO `json:"matchers"`
 }
 
 // ConfigMatcherDTO represents a targeting matcher from the Configs API.

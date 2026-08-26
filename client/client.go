@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/splitio/go-configs-client/auth"
+	localDtos "github.com/splitio/go-configs-client/dtos"
 	configAPI "github.com/splitio/go-configs-client/service/api"
 	"github.com/splitio/go-configs-client/settings"
 	"github.com/splitio/go-configs-client/version"
@@ -52,6 +53,21 @@ const (
 	defaultSegmentQueueSize = 500 // Internal: Segment queue size
 )
 
+const (
+	entityTypeConfig   = "config"
+	entityTypeAiConfig = "ai-config"
+)
+
+// entityTypeFor derives the wire "et" impression field from the evaluated definition's type, so
+// the config's declared type — not which method (GetConfig vs GetAiConfig) read it — determines
+// the entity type. An empty/"standard" type (the wire default) maps to entityTypeConfig.
+func entityTypeFor(configType string) string {
+	if configType == string(localDtos.ConfigTypeAI) {
+		return entityTypeAiConfig
+	}
+	return entityTypeConfig
+}
+
 type sdkStorages struct {
 	splits              storage.SplitStorageConsumer
 	segments            storage.SegmentStorageConsumer
@@ -69,6 +85,9 @@ type sdkStorages struct {
 type ConfigsClient interface {
 	// GetConfig retrieves a config by configName for the given target.
 	GetConfig(configName string, target *Target, evaluationOptions *EvaluationOptions) Config
+
+	// AI configs are resolved via the package-level GetAiConfig[T] function rather than a method
+	// here, since Go methods cannot declare their own type parameters.
 
 	// Track records an event for analytics.
 	Track(key string, trafficType string, eventType string, value *float64, properties map[string]interface{}) bool
@@ -379,6 +398,22 @@ func (c *ConfigsClientImpl) GetConfig(configName string, target *Target, evaluat
 	return newConfig(result.Treatment, configData)
 }
 
+// configType returns the effective type/subtype of a stored config, read from its definition in
+// storage. A config not in storage (or whose type is empty) defaults to standard, matching the
+// wire default. This is the hook a future GetAiConfig and the impression entity-type change read
+// to distinguish AI configs from standard ones after evaluation.
+func (c *ConfigsClientImpl) configType(configName string) localDtos.ConfigTypeInfo {
+	if c.storages.splits != nil {
+		if def := c.storages.splits.Split(configName); def != nil && def.Type != "" {
+			return localDtos.ConfigTypeInfo{
+				Type:    localDtos.ConfigType(def.Type),
+				Subtype: localDtos.ConfigSubtype(def.Subtype),
+			}
+		}
+	}
+	return localDtos.ConfigTypeInfo{Type: localDtos.ConfigTypeStandard}
+}
+
 // getDefaultConfig returns the default variant config when no target is provided
 // According to the spec, when there's no target, we return the default treatment without evaluation
 func (c *ConfigsClientImpl) getDefaultConfig(configName string) Config {
@@ -480,7 +515,7 @@ func (c *ConfigsClientImpl) buildImpression(
 		Label:          result.Label,
 		ChangeNumber:   result.SplitChangeNumber,
 		Time:           time.Now().UTC().UnixMilli(),
-		EntityType:     "config",
+		EntityType:     entityTypeFor(result.Type),
 	}
 
 	// Set bucketing key if different from matching key
