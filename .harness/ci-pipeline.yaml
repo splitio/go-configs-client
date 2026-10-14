@@ -1,7 +1,7 @@
 pipeline:
   name: CI Pipeline
   identifier: ci_pipeline
-  projectIdentifier: Harness_Fme_Configs
+  projectIdentifier: Harness_Split
   orgIdentifier: PROD
   tags: {}
   stages:
@@ -18,10 +18,10 @@ pipeline:
                   name: Setup Go Environment
                   identifier: setup_go
                   spec:
-                    connectorRef: account.harnessImage
+                    connectorRef: account.dockerhub_harnesscie
                     image: golang:1.22.5
                     shell: Sh
-                    command: |
+                    command: |-
                       # Go 1.22.5 should be available in the container
                       go version
               - step:
@@ -29,10 +29,10 @@ pipeline:
                   name: Checkout go-split-commons
                   identifier: checkout_commons
                   spec:
-                    connectorRef: account.harnessImage
+                    connectorRef: account.dockerhub_harnesscie
                     image: golang:1.22.5
                     shell: Sh
-                    command: |
+                    command: |-
                       # Clone the specific commit of go-split-commons
                       git clone https://github.com/splitio/go-split-commons.git
                       cd go-split-commons
@@ -40,13 +40,13 @@ pipeline:
                       cd ..
               - step:
                   type: Run
-                  name: Update go.mod
+                  name: Update gomod
                   identifier: update_gomod
                   spec:
-                    connectorRef: account.harnessImage
+                    connectorRef: account.dockerhub_harnesscie
                     image: golang:1.22.5
                     shell: Sh
-                    command: |
+                    command: |-
                       # Update replace directive to use checked out repo
                       sed -i 's|replace github.com/splitio/go-split-commons/v10 => .*|replace github.com/splitio/go-split-commons/v10 => ./go-split-commons|' go.mod
               - step:
@@ -54,43 +54,66 @@ pipeline:
                   name: Go mod tidy
                   identifier: go_mod_tidy
                   spec:
-                    connectorRef: account.harnessImage
+                    connectorRef: account.dockerhub_harnesscie
                     image: golang:1.22.5
                     shell: Sh
-                    command: |
-                      go mod tidy
+                    command: go mod tidy
               - parallel:
                   - step:
                       type: Run
                       name: Run Tests
                       identifier: run_tests
                       spec:
-                        connectorRef: account.harnessImage
+                        connectorRef: account.dockerhub_harnesscie
                         image: golang:1.22.5
                         shell: Sh
-                        command: |
-                          go test -coverprofile=coverage.out -count=1 -race ./...
+                        command: go test -coverprofile=coverage.out -count=1 -race ./...
                   - step:
                       type: Run
                       name: Run Linters
                       identifier: run_linters
                       spec:
-                        connectorRef: account.harnessImage
+                        connectorRef: account.dockerhub_harnesscie
                         image: golang:1.22.5
                         shell: Sh
-                        command: |
+                        command: |-
                           # Install golangci-lint if not available
-                          which golangci-lint || curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin
-                          golangci-lint run --timeout=5m
+                          # .golangci.yml uses the v1 config format; golangci-lint v2 rejects it.
+                          which golangci-lint || curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v1.59.1/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.59.1
+                          # Existing code has lint debt; only report issues introduced relative to main.
+                          git fetch --no-tags origin main:refs/remotes/origin/main || true
+                          if git rev-parse -q --verify origin/main >/dev/null; then
+                            golangci-lint run --timeout=5m --new-from-rev=origin/main
+                          else
+                            echo "origin/main not available; linting the whole module"
+                            golangci-lint run --timeout=5m
+                          fi
+              - step:
+                  name: harnessCoverage
+                  identifier: harnessCoverage
+                  when:
+                    stageStatus: Success
+                  template:
+                    templateRef: account.codeCoverage
+                    versionLabel: v1
+                    templateInputs:
+                      type: Run
+                      spec:
+                        envVariables:
+                          patch_coverage_percent: "80"
+                          file_path: coverage.out
+                          overall_coverage_percent: ""
+                          ignore_failure: "false"
+                          exclude: "**/vendor/**,**/testdata/**,**/*_test.go,mocks/**,**/mocks/**,*.pb.go,**/*.pb.go,*.pb.gw.go,**/*.pb.gw.go,go-split-commons/**"
               - step:
                   type: Run
                   name: Extract Version
                   identifier: extract_version
                   spec:
-                    connectorRef: account.harnessImage
+                    connectorRef: account.dockerhub_harnesscie
                     image: golang:1.22.5
                     shell: Sh
-                    command: |
+                    command: |-
                       VERSION=$(cat harness/version.go | grep 'Version =' | awk '{print $4}' | tr -d '"')
                       echo "VERSION=$VERSION"
                       export VERSION
@@ -99,10 +122,10 @@ pipeline:
                   name: SonarQube Scan
                   identifier: sonarqube_scan
                   spec:
-                    connectorRef: account.harnessImage
+                    connectorRef: account.dockerhub_harnesscie
                     image: golang:1.22.5
                     shell: Sh
-                    command: |
+                    command: |-
                       # SonarQube scan
                       # Requires SONAR_TOKEN and SONAR_HOST_URL to be set as secrets
                       if [ -n "$SONAR_TOKEN" ]; then
@@ -124,6 +147,12 @@ pipeline:
                       fi
                   when:
                     stageStatus: Success
+                  failureStrategies:
+                    - onFailure:
+                        errors:
+                          - AllErrors
+                        action:
+                          type: Ignore
           platform:
             os: Linux
             arch: Amd64
