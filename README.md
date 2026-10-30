@@ -8,7 +8,7 @@ The Harness Configs SDK is a Go library for serving **Configs** — standalone, 
 
 ## Compatibility
 
-Requires **Go version 1.19 or later**.
+Requires **Go version 1.21 or later**.
 
 ## Getting started
 
@@ -65,6 +65,57 @@ func main() {
     resultForUser := cli.GetConfig("my_config", target, nil)
     fmt.Println("Variant:", resultForUser.Variant())
     fmt.Println("Value:", resultForUser.Value())
+}
+```
+
+### AI Configs
+
+`client.GetAiConfig` resolves a config the same way `GetConfig` does, but additionally runs its value through an `aiconfig.Parser[T]` so you get back a typed `*T` payload instead of a raw map. It's a package-level function that takes the client as its first argument, and `T` is inferred from the parser. The SDK ships a built-in parser, `aiconfig.LlmCallParserInstance`, for the common any-provider LLM-call shape:
+
+```go
+import "github.com/splitio/go-configs-client/aiconfig"
+
+// Resolve with the built-in parser; ParsedValue() is a *aiconfig.LlmCall.
+// (target is a *client.Target built the same way as in the GetConfig example above; pass nil to
+// evaluate without targeting rules.)
+aiResult := client.GetAiConfig(cli, "my_ai_config", aiconfig.LlmCallParserInstance, target, nil)
+if llmCall := aiResult.ParsedValue(); llmCall != nil {
+    fmt.Println("Model:", llmCall.Model)
+    fmt.Println("System prompt:", llmCall.SystemPrompt)
+}
+```
+
+You can also supply your own `aiconfig.Parser[T]` (or a plain function via `aiconfig.ParserFunc[T]`) to decode the config into any payload shape you need:
+
+```go
+type MyPayload struct {
+    Greeting string
+}
+
+myParser := aiconfig.ParserFunc[MyPayload](func(source aiconfig.ParseSource) (*MyPayload, error) {
+    greeting, _ := source.Value()["greeting"].(string)
+    return &MyPayload{Greeting: greeting}, nil
+})
+
+customResult := client.GetAiConfig(cli, "my_ai_config", myParser, target, nil)
+if payload := customResult.ParsedValue(); payload != nil {
+    fmt.Println("Greeting:", payload.Greeting)
+}
+```
+
+`ParsedValue()` returns `nil` whenever the config resolves to "control", the config isn't a supported AI config, or the parser itself returns no payload — always check it before use.
+
+If you'd rather not pass the client as an argument, call `GetAiConfig` as a method on the client instead. It behaves the same, but since Go methods can't have type parameters, `ParsedValue()` returns an `any` that you recover with a type assertion. `aiconfig.LlmCallParserInstance` and `aiconfig.ParserFunc[T]` work with both forms; wrap any other `aiconfig.Parser[T]` with `aiconfig.Untyped`:
+
+```go
+aiResult := cli.GetAiConfig("my_ai_config", aiconfig.LlmCallParserInstance, target, nil)
+if llmCall, ok := aiResult.ParsedValue().(*aiconfig.LlmCall); ok {
+    fmt.Println("Model:", llmCall.Model)
+}
+
+customResult := cli.GetAiConfig("my_ai_config", myParser, target, nil)
+if payload, ok := customResult.ParsedValue().(*MyPayload); ok {
+    fmt.Println("Greeting:", payload.Greeting)
 }
 ```
 

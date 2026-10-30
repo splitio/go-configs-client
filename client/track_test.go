@@ -145,7 +145,7 @@ func TestTrack(t *testing.T) {
 		}
 	})
 
-	t.Run("returns false when SDK is not ready", func(t *testing.T) {
+	t.Run("queues the event and returns true when SDK is not ready", func(t *testing.T) {
 		mockEvents := &mockEventStorage{}
 		mockEval := &mockEvaluator{result: &evaluator.Result{Treatment: "on"}}
 		client := createTestClient(false, nil, logger, mockEval)
@@ -153,12 +153,12 @@ func TestTrack(t *testing.T) {
 
 		result := client.Track("user-1", "user", "purchase", nil, nil)
 
-		if result {
-			t.Error("Track should return false when SDK is not ready")
+		if !result {
+			t.Error("Track should return true when SDK is not ready")
 		}
 
-		if len(mockEvents.events) != 0 {
-			t.Errorf("expected no events to be queued, got %d", len(mockEvents.events))
+		if len(mockEvents.events) != 1 {
+			t.Errorf("expected 1 event to be queued, got %d", len(mockEvents.events))
 		}
 	})
 

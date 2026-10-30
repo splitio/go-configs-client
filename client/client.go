@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,13 +50,22 @@ const (
 	sdkInitializationFailed = -1
 
 	// MS1: Internal constants (not user-configurable)
-	defaultSegmentWorkers   = 10  // Internal: Segment fetch workers
-	defaultSegmentQueueSize = 500 // Internal: Segment queue size
+	defaultSegmentWorkers   = 10   // Internal: Segment fetch workers
+	defaultSegmentQueueSize = 500  // Internal: Segment queue size
+	configUpdateQueueSize   = 5000 // Internal: enables CONFIG_UPDATE streaming (commons requires >= 5000)
 )
 
 const (
 	entityTypeConfig   = "config"
 	entityTypeAiConfig = "ai-config"
+)
+
+const (
+	// notReadyLabel is the impression label for an evaluation attempted before the SDK is ready.
+	notReadyLabel = "not ready"
+	// fallbackLabelPrefix marks an impression label whose variant came from a configured fallback
+	// config, matching the prefix go-split-commons' fallback calculator adds.
+	fallbackLabelPrefix = "fallback - "
 )
 
 // entityTypeFor derives the wire "et" impression field from the evaluated definition's type, so
@@ -81,29 +91,9 @@ type sdkStorages struct {
 	impressionsCount    storage.ImpressionsCountProducer
 }
 
-// ConfigsClient is the main interface for interacting with the Configs SDK.
-type ConfigsClient interface {
-	// GetConfig retrieves a config by configName for the given target.
-	GetConfig(configName string, target *Target, evaluationOptions *EvaluationOptions) Config
-
-	// AI configs are resolved via the package-level GetAiConfig[T] function rather than a method
-	// here, since Go methods cannot declare their own type parameters.
-
-	// Track records an event for analytics.
-	Track(key string, trafficType string, eventType string, value *float64, properties map[string]interface{}) bool
-
-	// BlockUntilReady blocks until the SDK is ready or timeout occurs (uses config.BlockUntilReady setting)
-	BlockUntilReady() error
-
-	// IsReady returns true if the SDK is ready
-	IsReady() bool
-
-	// Destroy stops all async tasks and clears all storages
-	Destroy()
-}
-
-// ConfigsClientImpl is the implementation of ConfigsClient
-type ConfigsClientImpl struct {
+// ConfigsClient is the main entry point for interacting with the Configs SDK. Construct one with
+// NewClient.
+type ConfigsClient struct {
 	startTime             time.Time
 	logger                logging.LoggerInterface
 	evaluator             evaluator.Interface
@@ -151,7 +141,7 @@ type EvaluationOptions struct {
 }
 
 // NewClient creates a new ConfigsClient instance
-func NewClient(apikey string, cfg *settings.ConfigsClientSettings) (ConfigsClient, error) {
+func NewClient(apikey string, cfg *settings.ConfigsClientSettings) (*ConfigsClient, error) {
 	// Validate user-provided configuration
 	if err := validateUserConfig(cfg); err != nil {
 		return nil, err
@@ -163,9 +153,8 @@ func NewClient(apikey string, cfg *settings.ConfigsClientSettings) (ConfigsClien
 	// MS1: Internal values - always set these, never from user config
 	operationMode := settings.InMemoryStandAlone
 	impressionsMode := conf.ImpressionsModeDebug
-	ipAddress := ""       // MS1: IP addresses not sent
-	instanceName := ""    // MS1: Instance name not sent
-	labelsEnabled := true // Labels enabled for impressions
+	ipAddress := ""    // MS1: IP addresses not sent
+	instanceName := "" // MS1: Instance name not sent
 
 	// Create metadata
 	metadata := dtos.Metadata{
@@ -177,7 +166,7 @@ func NewClient(apikey string, cfg *settings.ConfigsClientSettings) (ConfigsClien
 	// Validate operation mode (internal check)
 	switch operationMode {
 	case settings.InMemoryStandAlone:
-		return setupInMemoryClient(apikey, cfg, logger, metadata, impressionsMode, labelsEnabled)
+		return setupInMemoryClient(apikey, cfg, logger, metadata, impressionsMode)
 	default:
 		return nil, fmt.Errorf("Invalid operation mode \"%s\"", operationMode)
 	}
@@ -189,12 +178,14 @@ func setupInMemoryClient(
 	logger logging.LoggerInterface,
 	metadata dtos.Metadata,
 	impressionsMode string,
-	labelsEnabled bool,
-) (ConfigsClient, error) {
+) (*ConfigsClient, error) {
 	advanced, warnings := settings.NormalizeSDKConf(cfg.Advanced)
 	// Configs API does not use spec versioning (no "s=X.X" query param)
 	advanced.AuthSpecVersion = specs.FLAG_V1_3 // Auth still uses v1.3 for rbSince support
 	advanced.FlagsSpecVersion = ""             // Empty = no spec version in URL
+	// commons only spins up the CONFIG_UPDATE worker when this is set; irrelevant when streaming
+	// is disabled since the push manager (and its config worker) are never created in that case.
+	advanced.ConfigUpdateQueueSize = configUpdateQueueSize
 	printWarnings(logger, warnings)
 
 	inMememoryFullQueue := make(chan string, 2)
@@ -203,7 +194,7 @@ func setupInMemoryClient(
 	// MS1: FlagSetsFilter is empty (not user-configurable)
 	flagSetFilter := flagsets.NewFlagSetFilter([]string{})
 	definitionsStorage := mutexmap.NewMMSplitStorage(flagSetFilter)
-	segmentsStorage := mutexmap.NewMMSegmentStorage()
+	segmentStorage := mutexmap.NewMMSegmentStorage()
 	ruleBasedSegmentStorage := mutexmap.NewRuleBasedSegmentsStorage()
 	telemetryStorage, err := inmemory.NewTelemetryStorage()
 	if err != nil {
@@ -224,40 +215,40 @@ func setupInMemoryClient(
 	fallbackCalculator := createFallbackTreatmentCalculator(&cfg.Advanced, logger)
 
 	// MS1: Get internal matcher rules (not user-configurable)
-	featureFlagRules := settings.GetFeatureFlagRules()
+	configRules := settings.GetConfigRules()
 	ruleBasedSegmentRules := settings.GetRuleBasedSegmentRules()
 
 	// Create evaluator (nil for large segment storage - not needed for configs)
 	eval := evaluator.NewEvaluator(
 		definitionsStorage,
-		segmentsStorage,
+		segmentStorage,
 		ruleBasedSegmentStorage,
 		nil, // Large segment storage not needed
 		engine.NewEngine(logger),
 		logger,
-		featureFlagRules,
+		configRules,
 		ruleBasedSegmentRules,
 		fallbackCalculator,
 	)
 
 	// Create rule builder (nil for large segment storage - not needed for configs)
 	ruleBuilder := grammar.NewRuleBuilder(
-		segmentsStorage,
+		segmentStorage,
 		ruleBasedSegmentStorage,
 		nil, // Large segment storage not needed
-		featureFlagRules,
+		configRules,
 		ruleBasedSegmentRules,
 		logger,
 		eval,
 	)
 
 	// Create impression manager based on impressions mode
-	impressionManager := createImpressionManager(impressionsMode, impressionsStorage, telemetryStorage, logger)
+	impressionManager := createImpressionManager(impressionsMode, telemetryStorage, logger)
 
 	// Create workers
 	workers := synchronizer.Workers{
 		SplitUpdater:       split.NewSplitUpdater(definitionsStorage, ruleBasedSegmentStorage, configAPI.SplitFetcher, logger, telemetryStorage, dummyHC, flagSetFilter, ruleBuilder, false, advanced.FlagsSpecVersion),
-		SegmentUpdater:     segment.NewSegmentUpdater(definitionsStorage, segmentsStorage, ruleBasedSegmentStorage, configAPI.SegmentFetcher, logger, telemetryStorage, dummyHC),
+		SegmentUpdater:     segment.NewSegmentUpdater(definitionsStorage, segmentStorage, ruleBasedSegmentStorage, configAPI.SegmentFetcher, logger, telemetryStorage, dummyHC),
 		EventRecorder:      event.NewEventRecorderSingle(eventsStorage, configAPI.EventRecorder, logger, metadata, telemetryStorage),
 		ImpressionRecorder: impression.NewRecorderSingle(impressionsStorage, configAPI.ImpressionRecorder, logger, metadata, impressionsMode, telemetryStorage),
 		TelemetryRecorder:  &telemetry.NoOp{}, // MS1: Telemetry disabled - use NoOp instead of real synchronizer
@@ -265,7 +256,7 @@ func setupInMemoryClient(
 
 	// Create tasks using unified polling/push rates
 	splitTasks := synchronizer.SplitTasks{
-		SplitSyncTask:      NewFetchConfigsWithSegmentsTask(workers.SplitUpdater, workers.SegmentUpdater, segmentsStorage, cfg.TaskPeriods.PollingRate, logger),
+		SplitSyncTask:      NewFetchConfigsWithSegmentsTask(workers.SplitUpdater, workers.SegmentUpdater, segmentStorage, cfg.TaskPeriods.PollingRate, logger),
 		SegmentSyncTask:    tasks.NewFetchSegmentsTask(workers.SegmentUpdater, cfg.TaskPeriods.PollingRate, defaultSegmentWorkers, defaultSegmentQueueSize, logger, dummyHC),
 		EventSyncTask:      tasks.NewRecordEventsTask(workers.EventRecorder, advanced.EventsBulkSize, cfg.TaskPeriods.PushRate, logger),
 		ImpressionSyncTask: tasks.NewRecordImpressionsTask(workers.ImpressionRecorder, cfg.TaskPeriods.PushRate, logger, advanced.ImpressionsBulkSize),
@@ -278,7 +269,7 @@ func setupInMemoryClient(
 		events:              eventsStorage,
 		impressionsConsumer: impressionsStorage,
 		impressions:         impressionsStorage,
-		segments:            segmentsStorage,
+		segments:            segmentStorage,
 		ruleBasedSegments:   ruleBasedSegmentStorage,
 		initTelemetry:       telemetryStorage,
 		evaluationTelemetry: telemetryStorage,
@@ -294,10 +285,15 @@ func setupInMemoryClient(
 		inMememoryFullQueue,
 	)
 
+	// Wrap the synchronizer so CONFIG_UPDATE notifications (routed by commons' push manager
+	// through SynchronizeConfig) refresh configs, instead of hitting commons' no-op default.
+	configUpdateHandler := NewConfigUpdateHandler(definitionsStorage, workers.SplitUpdater, workers.SegmentUpdater, segmentStorage, ruleBasedSegmentStorage, logger)
+	configSync := &configSynchronizer{Synchronizer: syncImpl, handler: configUpdateHandler}
+
 	readyChannel := make(chan int, 1)
 	clientKey := apikey[len(apikey)-4:]
 	syncManager, err := synchronizer.NewSynchronizerManager(
-		syncImpl,
+		configSync,
 		logger,
 		advanced,
 		configAPI.AuthClient,
@@ -313,7 +309,7 @@ func setupInMemoryClient(
 	}
 
 	// Create client
-	client := &ConfigsClientImpl{
+	client := &ConfigsClient{
 		startTime:             time.Now().UTC(),
 		apikey:                apikey,
 		cfg:                   cfg,
@@ -339,17 +335,20 @@ func setupInMemoryClient(
 	return client, nil
 }
 
-func (c *ConfigsClientImpl) GetConfig(configName string, target *Target, evaluationOptions *EvaluationOptions) Config {
+// GetConfig retrieves a config by configName for the given target.
+func (c *ConfigsClient) GetConfig(configName string, target *Target, evaluationOptions *EvaluationOptions) Config {
 	// Check if SDK has been destroyed - always return control per spec
 	if c.IsDestroyed() {
-		c.logger.Warning("GetConfig: SDK has been destroyed, returning control")
-		return newConfig("control", make(map[string]interface{}))
+		c.logger.Warning("GetConfig: SDK has been destroyed, returning fallback config")
+		return c.getFallbackConfig(configName)
 	}
 
 	// Check if SDK is ready
 	if !c.IsReady() {
 		c.logger.Warning("GetConfig: SDK is not ready")
-		return c.getFallbackConfig(configName)
+		config := c.getFallbackConfig(configName)
+		c.recordNotReadyImpression(configName, target, config, evaluationOptions)
+		return config
 	}
 
 	// Validate config name
@@ -402,7 +401,7 @@ func (c *ConfigsClientImpl) GetConfig(configName string, target *Target, evaluat
 // storage. A config not in storage (or whose type is empty) defaults to standard, matching the
 // wire default. This is the hook a future GetAiConfig and the impression entity-type change read
 // to distinguish AI configs from standard ones after evaluation.
-func (c *ConfigsClientImpl) configType(configName string) localDtos.ConfigTypeInfo {
+func (c *ConfigsClient) configType(configName string) localDtos.ConfigTypeInfo {
 	if c.storages.splits != nil {
 		if def := c.storages.splits.Split(configName); def != nil && def.Type != "" {
 			return localDtos.ConfigTypeInfo{
@@ -416,7 +415,7 @@ func (c *ConfigsClientImpl) configType(configName string) localDtos.ConfigTypeIn
 
 // getDefaultConfig returns the default variant config when no target is provided
 // According to the spec, when there's no target, we return the default treatment without evaluation
-func (c *ConfigsClientImpl) getDefaultConfig(configName string) Config {
+func (c *ConfigsClient) getDefaultConfig(configName string) Config {
 	// Try to get from storage first (for proper behavior per spec)
 	if c.storages.splits != nil {
 		config := c.storages.splits.Split(configName)
@@ -437,7 +436,7 @@ func (c *ConfigsClientImpl) getDefaultConfig(configName string) Config {
 }
 
 // getFallbackConfig returns the fallback config from settings or empty object with "control"
-func (c *ConfigsClientImpl) getFallbackConfig(configName string) Config {
+func (c *ConfigsClient) getFallbackConfig(configName string) Config {
 	// Use the fallback calculator if available
 	if c.fallbackCalculator != nil {
 		fallback := c.fallbackCalculator.Resolve(configName, nil)
@@ -454,7 +453,7 @@ func (c *ConfigsClientImpl) getFallbackConfig(configName string) Config {
 }
 
 // parseConfigFromResult parses the config string from evaluation result
-func (c *ConfigsClientImpl) parseConfigFromResult(configStr *string) map[string]interface{} {
+func (c *ConfigsClient) parseConfigFromResult(configStr *string) map[string]interface{} {
 	if configStr == nil || *configStr == "" {
 		return make(map[string]interface{})
 	}
@@ -468,10 +467,24 @@ func (c *ConfigsClientImpl) parseConfigFromResult(configStr *string) map[string]
 	return configData
 }
 
+// recordNotReadyImpression records an impression for a GetConfig call made before the SDK is ready.
+// Only recorded when a config name and a target key are provided, as in the ready path.
+// The label is "not ready", prefixed with "fallback - " when a configured fallback config was returned instead of control.
+func (c *ConfigsClient) recordNotReadyImpression(configName string, target *Target, config Config, options *EvaluationOptions) {
+	if configName == "" || target == nil || target.Key.MatchingKey == "" {
+		return
+	}
+	label := notReadyLabel
+	if config.Variant() != "control" {
+		label = fallbackLabelPrefix + label
+	}
+	c.recordImpression(configName, target, &evaluator.Result{Treatment: config.Variant(), Label: label}, options)
+}
+
 // recordImpression records an impression for the config evaluation
 // Per spec: Only record impressions for existing configs with a target key.
 // Do not record impressions when the config doesn't exist (label = "definition not found")
-func (c *ConfigsClientImpl) recordImpression(
+func (c *ConfigsClient) recordImpression(
 	configName string,
 	target *Target,
 	result *evaluator.Result,
@@ -502,7 +515,7 @@ func (c *ConfigsClientImpl) recordImpression(
 }
 
 // buildImpression creates an impression object from evaluation result
-func (c *ConfigsClientImpl) buildImpression(
+func (c *ConfigsClient) buildImpression(
 	configName string,
 	target *Target,
 	result *evaluator.Result,
@@ -535,18 +548,15 @@ func (c *ConfigsClientImpl) buildImpression(
 	return impression
 }
 
-func (c *ConfigsClientImpl) Track(key string, trafficType string, eventType string, value *float64, properties map[string]interface{}) bool {
+// Track records an event for analytics.
+func (c *ConfigsClient) Track(key string, trafficType string, eventType string, value *float64, properties map[string]interface{}) bool {
 	// Check if SDK has been destroyed
 	if c.IsDestroyed() {
 		c.logger.Warning("Track: SDK has been destroyed")
 		return false
 	}
 
-	// Check if SDK is ready
-	if !c.IsReady() {
-		c.logger.Error("Track: SDK is not ready")
-		return false
-	}
+	// Events tracked before the SDK is ready are queued and flushed once it is
 	// Validate required parameters
 	if key == "" {
 		c.logger.Error("Track: key cannot be empty")
@@ -582,17 +592,17 @@ func (c *ConfigsClientImpl) Track(key string, trafficType string, eventType stri
 }
 
 // IsReady returns true if the SDK is ready
-func (c *ConfigsClientImpl) IsReady() bool {
+func (c *ConfigsClient) IsReady() bool {
 	return c.status.Load() == sdkStatusReady
 }
 
 // IsDestroyed returns true if the client has been destroyed
-func (c *ConfigsClientImpl) IsDestroyed() bool {
+func (c *ConfigsClient) IsDestroyed() bool {
 	return c.status.Load() == sdkStatusDestroyed
 }
 
 // Destroy stops all async tasks and clears all storages
-func (c *ConfigsClientImpl) Destroy() {
+func (c *ConfigsClient) Destroy() {
 	if !c.IsDestroyed() {
 		removeInstanceFromTracker(c.apikey)
 	}
@@ -600,18 +610,18 @@ func (c *ConfigsClientImpl) Destroy() {
 	if c.storages.runtimeTelemetry != nil {
 		c.storages.runtimeTelemetry.RecordSessionLength(time.Since(c.startTime).Milliseconds())
 	}
-	// Stop the sync manager first
-	if c.syncManager != nil {
-		c.syncManager.Stop()
-	}
-	// Stop the auth provider to cancel any in-flight or background auth fetches
+	// Stop the auth provider first to cancel any in-flight or background auth fetches.
+	// Otherwise, syncManager.Stop() blocks until an initial sync stuck in auth retries gives up.
 	if c.authProvider != nil {
 		c.authProvider.Stop()
+	}
+	if c.syncManager != nil {
+		c.syncManager.Stop()
 	}
 }
 
 // BlockUntilReady blocks until the SDK is ready or timeout occurs (uses config.BlockUntilReady setting)
-func (c *ConfigsClientImpl) BlockUntilReady() error {
+func (c *ConfigsClient) BlockUntilReady() error {
 	if c.IsReady() {
 		return nil
 	}
@@ -654,14 +664,14 @@ func (c *ConfigsClientImpl) BlockUntilReady() error {
 }
 
 // initializationManager starts the background sync
-func (c *ConfigsClientImpl) initializationManager(readyChannel chan int) {
+func (c *ConfigsClient) initializationManager(readyChannel chan int) {
 	go c.syncManager.StartBGSync(readyChannel, c.cfg.Advanced.RetryEnabled, func() {
 		c.broadcastReadiness(sdkStatusReady, make([]string, 0))
 	})
 }
 
 // broadcastReadiness broadcasts the ready status to all subscribers
-func (c *ConfigsClientImpl) broadcastReadiness(status int, tags []string) {
+func (c *ConfigsClient) broadcastReadiness(status int, tags []string) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	if c.status.Load() == sdkStatusInitializing && status == sdkStatusReady {
@@ -673,7 +683,7 @@ func (c *ConfigsClientImpl) broadcastReadiness(status int, tags []string) {
 }
 
 // unsubscribe removes a particular subscriptor from the list
-func (c *ConfigsClientImpl) unsubscribe(name int) {
+func (c *ConfigsClient) unsubscribe(name int) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	_, ok := c.readinessSubscriptors[name]
@@ -722,6 +732,16 @@ func validateUserConfig(cfg *settings.ConfigsClientSettings) error {
 		cfg.Advanced.QueueSize = 10000
 	}
 
+	// Validate streamingURL; on failure, disable streaming and fall back to polling
+	if cfg.Advanced.SyncMode != settings.SyncModePolling {
+		parsed, err := url.Parse(cfg.Advanced.StreamingURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			fmt.Printf("streamingURL %q is invalid. Disabling streaming; SDK will use polling.\n",
+				cfg.Advanced.StreamingURL)
+			cfg.Advanced.SyncMode = settings.SyncModePolling
+		}
+	}
+
 	return nil
 }
 
@@ -750,7 +770,6 @@ func createFallbackTreatmentCalculator(advancedConfig *settings.AdvancedConfig, 
 
 func createImpressionManager(
 	impressionsMode string,
-	impressionsStorage storage.ImpressionStorageProducer,
 	telemetryStorage storage.TelemetryRuntimeProducer,
 	logger logging.LoggerInterface,
 ) provisional.ImpressionManager {
@@ -858,13 +877,9 @@ func newConfigAPI(
 		logger,
 	)
 
-	// Create auth client
-	authClient := commonsAPI.NewAuthAPIClient(
-		apikey,
-		cfg,
-		logger,
-		metadata,
-	)
+	// Auth client for streaming: backed by the auth provider, so the push manager reuses the
+	// SDK's credential instead of issuing its own /auth request
+	authClient := newProviderAuthClient(authProvider)
 
 	return configAPIClients{
 		SplitFetcher:       configsFetcher,
@@ -902,5 +917,3 @@ func createAuthProvider(
 	// Create and return auth provider
 	return auth.NewAuthProvider(fetcher, storage, listener)
 }
-
-var _ ConfigsClient = (*ConfigsClientImpl)(nil)

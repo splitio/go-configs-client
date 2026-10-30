@@ -15,9 +15,14 @@ import (
 type mockConfigFetcher struct {
 	result *split.UpdateResult
 	err    error
+
+	called   bool
+	lastTill *int64
 }
 
 func (m *mockConfigFetcher) SynchronizeSplits(till *int64) (*split.UpdateResult, error) {
+	m.called = true
+	m.lastTill = till
 	return m.result, m.err
 }
 
@@ -32,6 +37,7 @@ func (m *mockConfigFetcher) LocalKill(splitName string, defaultTreatment string,
 type mockSegmentUpdater struct {
 	syncedSegments []string
 	syncError      error
+	cached         map[string]bool
 }
 
 func (m *mockSegmentUpdater) SynchronizeSegment(name string, till *int64) (*segment.UpdateResult, error) {
@@ -48,7 +54,34 @@ func (m *mockSegmentUpdater) SegmentNames() []interface{} {
 }
 
 func (m *mockSegmentUpdater) IsSegmentCached(segmentName string) bool {
-	return false
+	return m.cached[segmentName]
+}
+
+// mockRuleBasedSegmentStorage; Contains returns whether every requested name is present, mirroring
+// storage.RuleBasedSegmentStorageConsumer.Contains. A zero-value instance (nil present map) treats
+// nothing as present, matching a fresh storage.
+type mockRuleBasedSegmentStorage struct {
+	present map[string]bool
+}
+
+func (m *mockRuleBasedSegmentStorage) ChangeNumber() (int64, error) { return -1, nil }
+func (m *mockRuleBasedSegmentStorage) All() []dtos.RuleBasedSegmentDTO { return nil }
+func (m *mockRuleBasedSegmentStorage) FetchMany(rbsNames []string) map[string]*dtos.RuleBasedSegmentDTO {
+	return nil
+}
+func (m *mockRuleBasedSegmentStorage) RuleBasedSegmentNames() ([]string, error) { return nil, nil }
+func (m *mockRuleBasedSegmentStorage) Contains(ruleBasedSegmentNames []string) bool {
+	for _, name := range ruleBasedSegmentNames {
+		if !m.present[name] {
+			return false
+		}
+	}
+	return true
+}
+func (m *mockRuleBasedSegmentStorage) Segments() *set.ThreadUnsafeSet      { return nil }
+func (m *mockRuleBasedSegmentStorage) LargeSegments() *set.ThreadUnsafeSet { return nil }
+func (m *mockRuleBasedSegmentStorage) GetRuleBasedSegmentByName(name string) (*dtos.RuleBasedSegmentDTO, error) {
+	return nil, nil
 }
 
 // Mock segment storage

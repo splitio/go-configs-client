@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/splitio/go-configs-client/client"
 	"github.com/splitio/go-configs-client/settings"
@@ -189,7 +191,7 @@ func readCSVTestCases(filename string) ([]CSVTestCase, error) {
 }
 
 // evaluateConfig evaluates a config based on the test case
-func evaluateConfig(cli client.ConfigsClient, tc CSVTestCase) client.Config {
+func evaluateConfig(cli *client.ConfigsClient, tc CSVTestCase) client.Config {
 	// If no matching key, evaluate without target
 	if tc.MatchingKey == "" {
 		return cli.GetConfig(tc.ConfigName, nil, nil)
@@ -308,85 +310,203 @@ func jsonString(v map[string]interface{}) string {
 	return string(b)
 }
 
-// setupMockServer creates a mock HTTP server for testing
-func setupMockServer(t *testing.T, configsFile string) *httptest.Server {
-	// Read configs JSON
+// defaultMockAuthToken is a valid JWT with a proper base64-encoded payload:
+// {"exp":9999999999,"iat":1734564290}. It carries no streaming capability, so it's only usable
+// for backends that don't grant push (EnablePush swaps in a push-capable token).
+const defaultMockAuthToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjk5OTk5OTk5OTksImlhdCI6MTczNDU2NDI5MH0.mock-signature"
+
+// mockBackend is a mutable mock of the configs/auth/segments/events backend shared by the e2e
+// suite. setupMockServer wraps it for callers that only need a fixed configs fixture; streaming
+// tests reach for the richer surface (EnablePush, SetConfigs) directly.
+type mockBackend struct {
+	t *testing.T
+
+	mu               sync.Mutex
+	configsData      []byte
+	till             int64
+	pushEnabled      bool
+	authToken        string
+	fullResyncOnPoll bool // once set (via SetConfigs), every /configs poll serves configsData in full
+
+	// configsRequests is signaled (non-blocking) once per /configs request, letting tests wait
+	// for a specific fetch (e.g. the resync commons triggers right after streaming comes up)
+	// without sleeping.
+	configsRequests chan struct{}
+
+	Server *httptest.Server
+}
+
+// newMockBackend reads configsFile once to seed the initial state, then serves it (and mutations
+// applied later through EnablePush/SetConfigs) over a fresh httptest.Server.
+func newMockBackend(t *testing.T, configsFile string) *mockBackend {
 	configsData, err := os.ReadFile(configsFile)
 	if err != nil {
 		t.Fatalf("Failed to read configs file: %v", err)
 	}
+	return newMockBackendFromData(t, configsData)
+}
 
-	// Parse to get the till value for subsequent requests
+// newMockBackendFromData seeds a mockBackend directly from an in-memory configs snapshot,
+// bypassing the filesystem. Streaming tests use this to serve payloads built programmatically.
+func newMockBackendFromData(t *testing.T, configsData []byte) *mockBackend {
 	var configsResponse map[string]interface{}
-	json.Unmarshal(configsData, &configsResponse)
+	if err := json.Unmarshal(configsData, &configsResponse); err != nil {
+		t.Fatalf("Failed to parse configs snapshot: %v", err)
+	}
 	configs := configsResponse["configs"].(map[string]interface{})
 	till := int64(configs["till"].(float64))
 
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Logf("[MOCK] %s %s", r.Method, r.URL.String())
-		switch {
-		// Mock auth endpoint
-		case strings.Contains(r.URL.Path, "/auth"):
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			// Use a valid JWT token with proper base64-encoded payload
-			// Payload: {"exp":9999999999,"iat":1734564290}
-			token := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjk5OTk5OTk5OTksImlhdCI6MTczNDU2NDI5MH0.mock-signature"
-			fmt.Fprintf(w, `{"token":"%s","config":{"streaming":{"enabled":true,"delay":60}}}`, token)
+	b := &mockBackend{
+		t:               t,
+		configsData:     configsData,
+		till:            till,
+		authToken:       defaultMockAuthToken,
+		configsRequests: make(chan struct{}, 64),
+	}
+	b.Server = httptest.NewServer(http.HandlerFunc(b.handle))
+	return b
+}
 
-		// Mock configs endpoint - initial fetch
-		case strings.Contains(r.URL.Path, "/configs") && r.URL.Query().Get("since") == "-1":
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			w.Write(configsData)
+// EnablePush switches the mock auth endpoint to grant push/streaming capability, serving token
+// in subsequent /auth responses instead of the default (non-push) token.
+func (b *mockBackend) EnablePush(token string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.pushEnabled = true
+	b.authToken = token
+}
 
-		// Mock configs endpoint - subsequent fetches (no updates)
-		case strings.Contains(r.URL.Path, "/configs"):
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			fmt.Fprintf(w, `{"configs":{"since":%d,"till":%d,"updated":[],"removed":[]}}`, till, till)
+// SetConfigs swaps the full configs snapshot served on /configs, and makes every subsequent
+// /configs request - regardless of its `since` value - serve it in full. This models a backend
+// state change that a client discovers on its next poll (e.g. after falling back from streaming).
+func (b *mockBackend) SetConfigs(configsData []byte) {
+	var configsResponse map[string]interface{}
+	if err := json.Unmarshal(configsData, &configsResponse); err != nil {
+		b.t.Fatalf("Failed to parse configs snapshot: %v", err)
+	}
+	configs := configsResponse["configs"].(map[string]interface{})
+	till := int64(configs["till"].(float64))
 
-		// Mock segment endpoint - serve segment data from testdata
-		case strings.Contains(r.URL.Path, "/segmentChanges") || strings.Contains(r.URL.Path, "/v1/segmentChanges"):
-			// Extract segment name from URL path and since parameter
-			// Path format: /api/v1/segmentChanges/{segmentName}?since={changeNumber}
-			parts := strings.Split(r.URL.Path, "/")
-			segmentName := parts[len(parts)-1]
-			since := r.URL.Query().Get("since")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.configsData = configsData
+	b.till = till
+	b.fullResyncOnPoll = true
+}
 
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
+func (b *mockBackend) isFullResyncOnPoll() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.fullResyncOnPoll
+}
 
-			// If since=-1, this is initial fetch - load data from file
-			if since == "-1" {
-				segmentFile := fmt.Sprintf("testdata/segment-%s.json", segmentName)
-				segmentData, err := os.ReadFile(segmentFile)
-				if err != nil {
-					// Segment file not found - return empty segment
-					fmt.Fprintf(w, `{"name":"%s","since":-1,"till":1000,"added":[],"removed":[]}`, segmentName)
-					return
-				}
-				w.Write(segmentData)
-			} else {
-				// Incremental fetch - no changes, return empty arrays with same since/till
-				fmt.Fprintf(w, `{"name":"%s","since":%s,"till":%s,"added":[],"removed":[]}`, segmentName, since, since)
-			}
+func (b *mockBackend) signalConfigsRequest() {
+	select {
+	case b.configsRequests <- struct{}{}:
+	default:
+	}
+}
 
-		// Mock events endpoint
-		case strings.Contains(r.URL.Path, "/events/bulk"):
-			w.WriteHeader(http.StatusOK)
-
-		// Mock impressions endpoint
-		case strings.Contains(r.URL.Path, "/testImpressions/bulk"):
-			w.WriteHeader(http.StatusOK)
-
-		// Mock telemetry endpoints
-		case strings.Contains(r.URL.Path, "/metrics"):
-			w.WriteHeader(http.StatusOK)
-
+// drainConfigsRequests discards any /configs request signals accumulated so far, establishing a
+// clean baseline before waitForConfigsRequest waits for the next one.
+func (b *mockBackend) drainConfigsRequests() {
+	for {
+		select {
+		case <-b.configsRequests:
 		default:
-			t.Logf("Unhandled request: %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusOK) // Return OK for unknown endpoints to avoid errors
+			return
 		}
-	}))
+	}
+}
+
+// waitForConfigsRequest blocks until the next /configs request arrives, or fails the test after
+// timeout. Used instead of sleeping to know when an async resync has reached the backend.
+func (b *mockBackend) waitForConfigsRequest(t *testing.T, timeout time.Duration) {
+	t.Helper()
+	select {
+	case <-b.configsRequests:
+	case <-time.After(timeout):
+		t.Fatalf("timed out waiting for a /configs request")
+	}
+}
+
+func (b *mockBackend) handle(w http.ResponseWriter, r *http.Request) {
+	b.t.Logf("[MOCK] %s %s", r.Method, r.URL.String())
+	switch {
+	// Mock auth endpoint
+	case strings.Contains(r.URL.Path, "/auth"):
+		b.mu.Lock()
+		token, pushEnabled := b.authToken, b.pushEnabled
+		b.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprintf(w, `{"token":"%s","pushEnabled":%t,"config":{"streaming":{"enabled":true,"delay":0}}}`, token, pushEnabled)
+
+	// Mock configs endpoint - initial fetch, or any fetch once a full resync has been forced
+	case strings.Contains(r.URL.Path, "/configs") && (r.URL.Query().Get("since") == "-1" || b.isFullResyncOnPoll()):
+		b.signalConfigsRequest()
+		b.mu.Lock()
+		configsData := b.configsData
+		b.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write(configsData)
+
+	// Mock configs endpoint - subsequent fetches (no updates)
+	case strings.Contains(r.URL.Path, "/configs"):
+		b.signalConfigsRequest()
+		b.mu.Lock()
+		till := b.till
+		b.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprintf(w, `{"configs":{"since":%d,"till":%d,"updated":[],"removed":[]}}`, till, till)
+
+	// Mock segment endpoint - serve segment data from testdata
+	case strings.Contains(r.URL.Path, "/segmentChanges") || strings.Contains(r.URL.Path, "/v1/segmentChanges"):
+		// Extract segment name from URL path and since parameter
+		// Path format: /api/v1/segmentChanges/{segmentName}?since={changeNumber}
+		parts := strings.Split(r.URL.Path, "/")
+		segmentName := parts[len(parts)-1]
+		since := r.URL.Query().Get("since")
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		// If since=-1, this is initial fetch - load data from file
+		if since == "-1" {
+			segmentFile := fmt.Sprintf("testdata/segment-%s.json", segmentName)
+			segmentData, err := os.ReadFile(segmentFile)
+			if err != nil {
+				// Segment file not found - return empty segment
+				fmt.Fprintf(w, `{"name":"%s","since":-1,"till":1000,"added":[],"removed":[]}`, segmentName)
+				return
+			}
+			w.Write(segmentData)
+		} else {
+			// Incremental fetch - no changes, return empty arrays with same since/till
+			fmt.Fprintf(w, `{"name":"%s","since":%s,"till":%s,"added":[],"removed":[]}`, segmentName, since, since)
+		}
+
+	// Mock events endpoint
+	case strings.Contains(r.URL.Path, "/events/bulk"):
+		w.WriteHeader(http.StatusOK)
+
+	// Mock impressions endpoint
+	case strings.Contains(r.URL.Path, "/testImpressions/bulk"):
+		w.WriteHeader(http.StatusOK)
+
+	// Mock telemetry endpoints
+	case strings.Contains(r.URL.Path, "/metrics"):
+		w.WriteHeader(http.StatusOK)
+
+	default:
+		b.t.Logf("Unhandled request: %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusOK) // Return OK for unknown endpoints to avoid errors
+	}
+}
+
+// setupMockServer creates a mock HTTP server for testing
+func setupMockServer(t *testing.T, configsFile string) *httptest.Server {
+	return newMockBackend(t, configsFile).Server
 }

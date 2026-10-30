@@ -17,7 +17,7 @@ func aiTestTarget() *Target {
 	return &Target{Key: Key{MatchingKey: "user-123"}}
 }
 
-func newAiTestClient(logger logging.LoggerInterface, mockEval *mockEvaluator) (*ConfigsClientImpl, *mockImpressionManager) {
+func newAiTestClient(logger logging.LoggerInterface, mockEval *mockEvaluator) (*ConfigsClient, *mockImpressionManager) {
 	mockImpManager := &mockImpressionManager{}
 	client := createTestClient(true, nil, logger, mockEval)
 	client.impressionManager = mockImpManager
@@ -83,6 +83,23 @@ func TestGetAiConfig_NotReady(t *testing.T) {
 
 	got := GetAiConfig[aiconfig.LlmCall](client, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
 
+	// Matching GetConfig, a not-ready call with a target key is tracked with the "not ready" label.
+	assertControl(t, aiconfig.LlmCall{}, got)
+	imp := assertOneImpression(t, mockImpManager, "not ready")
+	if imp.EntityType != entityTypeAiConfig {
+		t.Errorf("EntityType = %q, want %q", imp.EntityType, entityTypeAiConfig)
+	}
+}
+
+func TestGetAiConfig_NotReadyWithoutTargetTracksNothing(t *testing.T) {
+	logger := logging.NewLogger(nil)
+	mockImpManager := &mockImpressionManager{}
+	client := createTestClient(false, nil, logger, &mockEvaluator{})
+	client.impressionManager = mockImpManager
+	client.storages = sdkStorages{impressions: &mockImpressionStorage{}}
+
+	got := GetAiConfig[aiconfig.LlmCall](client, "ai-config", aiconfig.LlmCallParserInstance, nil, nil)
+
 	assertControl(t, aiconfig.LlmCall{}, got)
 	assertNoImpressions(t, mockImpManager)
 }
@@ -112,18 +129,8 @@ func TestGetAiConfig_NilParser(t *testing.T) {
 	assertNoImpressions(t, mockImpManager)
 }
 
-type fakeClient struct{}
-
-func (fakeClient) GetConfig(string, *Target, *EvaluationOptions) Config { return nil }
-func (fakeClient) Track(string, string, string, *float64, map[string]interface{}) bool {
-	return false
-}
-func (fakeClient) BlockUntilReady() error { return nil }
-func (fakeClient) IsReady() bool          { return true }
-func (fakeClient) Destroy()               {}
-
-func TestGetAiConfig_ForeignClientImplementation(t *testing.T) {
-	got := GetAiConfig[aiconfig.LlmCall](fakeClient{}, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
+func TestGetAiConfig_NilClient(t *testing.T) {
+	got := GetAiConfig[aiconfig.LlmCall](nil, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
 
 	assertControl(t, aiconfig.LlmCall{}, got)
 }
@@ -410,14 +417,14 @@ func TestImpressionEntityType(t *testing.T) {
 	cases := []struct {
 		name           string
 		result         *evaluator.Result
-		call           func(*ConfigsClientImpl)
+		call           func(*ConfigsClient)
 		wantImpression bool
 		wantEntityType string
 	}{
 		{
 			name:   "GetAiConfig, non-control",
 			result: aiResult("on"),
-			call: func(c *ConfigsClientImpl) {
+			call: func(c *ConfigsClient) {
 				GetAiConfig[aiconfig.LlmCall](c, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
 			},
 			wantImpression: true,
@@ -426,7 +433,7 @@ func TestImpressionEntityType(t *testing.T) {
 		{
 			name:   "GetAiConfig, control",
 			result: aiResult(evaluator.Control),
-			call: func(c *ConfigsClientImpl) {
+			call: func(c *ConfigsClient) {
 				GetAiConfig[aiconfig.LlmCall](c, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
 			},
 			wantImpression: true,
@@ -435,14 +442,14 @@ func TestImpressionEntityType(t *testing.T) {
 		{
 			name:           "GetConfig on standard config",
 			result:         stdResult("on"),
-			call:           func(c *ConfigsClientImpl) { c.GetConfig("standard-config", aiTestTarget(), nil) },
+			call:           func(c *ConfigsClient) { c.GetConfig("standard-config", aiTestTarget(), nil) },
 			wantImpression: true,
 			wantEntityType: entityTypeConfig,
 		},
 		{
 			name:           "GetConfig on standard config, control",
 			result:         stdResult(evaluator.Control),
-			call:           func(c *ConfigsClientImpl) { c.GetConfig("standard-config", aiTestTarget(), nil) },
+			call:           func(c *ConfigsClient) { c.GetConfig("standard-config", aiTestTarget(), nil) },
 			wantImpression: true,
 			wantEntityType: entityTypeConfig,
 		},
@@ -453,7 +460,7 @@ func TestImpressionEntityType(t *testing.T) {
 			// definition type. Matches JavaScript's processAiEvaluation.
 			name:   "GetAiConfig on standard config",
 			result: stdResult("on"),
-			call: func(c *ConfigsClientImpl) {
+			call: func(c *ConfigsClient) {
 				GetAiConfig[aiconfig.LlmCall](c, "standard-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
 			},
 			wantImpression: true,
@@ -464,7 +471,7 @@ func TestImpressionEntityType(t *testing.T) {
 			// type follows the definition, not the method used to read it.
 			name:           "GetConfig on AI config",
 			result:         aiResult("on"),
-			call:           func(c *ConfigsClientImpl) { c.GetConfig("ai-config", aiTestTarget(), nil) },
+			call:           func(c *ConfigsClient) { c.GetConfig("ai-config", aiTestTarget(), nil) },
 			wantImpression: true,
 			wantEntityType: entityTypeAiConfig,
 		},
@@ -490,45 +497,212 @@ func TestImpressionEntityType(t *testing.T) {
 	}
 }
 
-// ── Fallback configs are not applied to AI configs ──────────────────────────
+// ── Fallback configs ─────────────────────────────────────────────────────────
 
-func TestGetAiConfig_FallbackConfigsNotApplied(t *testing.T) {
-	logger := logging.NewLogger(nil)
-	cfg := &settings.ConfigsClientSettings{
+const fallbackLlmCallValue = `{"provider":"openai","model":"fallback-model"}`
+
+func aiFallbackSettings(byName map[string]settings.FallbackConfig, global *settings.FallbackConfig) *settings.ConfigsClientSettings {
+	return &settings.ConfigsClientSettings{
 		Advanced: settings.AdvancedConfig{
-			FallbackConfigs: &settings.FallbackConfigs{
-				ByName: map[string]settings.FallbackConfig{
-					"ai-config": {Variant: "fallback_treatment", Value: map[string]interface{}{"fallback": "true"}},
-				},
-			},
+			FallbackConfigs: &settings.FallbackConfigs{ByName: byName, Global: global},
 		},
 	}
-	client := createTestClient(true, cfg, logger, &mockEvaluator{result: nil})
-	client.storages = sdkStorages{impressions: &mockImpressionStorage{}}
-
-	got := GetAiConfig[aiconfig.LlmCall](client, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
-
-	assertControl(t, aiconfig.LlmCall{}, got)
 }
 
-// ── Compile-level: type inference with no explicit type argument ────────────
+func llmCallFallback() settings.FallbackConfig {
+	return settings.FallbackConfig{Variant: "fallback_variant", Value: map[string]interface{}{"provider": "openai", "model": "fallback-model"}}
+}
 
-func TestGetAiConfig_TypeInferenceCompiles(t *testing.T) {
-	logger := logging.NewLogger(nil)
-	mockEval := &mockEvaluator{result: &evaluator.Result{Treatment: "on", Label: "l", Type: "ai", Subtype: "llm_call"}}
-	client, _ := newAiTestClient(logger, mockEval)
+func newAiFallbackTestClient(ready bool, cfg *settings.ConfigsClientSettings, mockEval *mockEvaluator) (*ConfigsClient, *mockImpressionManager) {
+	mockImpManager := &mockImpressionManager{}
+	client := createTestClient(ready, cfg, logging.NewLogger(nil), mockEval)
+	client.impressionManager = mockImpManager
+	client.storages = sdkStorages{impressions: &mockImpressionStorage{}}
+	return client, mockImpManager
+}
 
-	// No explicit [aiconfig.LlmCall] type argument: T must be inferred from the parser argument.
+func assertFallback(t *testing.T, got AiConfig[aiconfig.LlmCall], wantVariant string) {
+	t.Helper()
+	if got.Variant() != wantVariant {
+		t.Errorf("Variant() = %q, want %q", got.Variant(), wantVariant)
+	}
+	if got.Value()["model"] != "fallback-model" {
+		t.Errorf("Value() = %v, want the fallback value", got.Value())
+	}
+	if got.ParsedValue() == nil || got.ParsedValue().Model != "fallback-model" {
+		t.Errorf("ParsedValue() = %+v, want the parsed fallback value", got.ParsedValue())
+	}
+}
+
+func TestGetAiConfig_FallbackOnEarlyExits(t *testing.T) {
+	byName := map[string]settings.FallbackConfig{"ai-config": llmCallFallback()}
+
+	tests := []struct {
+		name   string
+		ready  bool
+		mutate func(*ConfigsClient)
+		target *Target
+	}{
+		{name: "destroyed", ready: true, mutate: func(c *ConfigsClient) { c.status.Store(sdkStatusDestroyed) }, target: aiTestTarget()},
+		{name: "empty matching key", ready: true, target: &Target{}},
+		{name: "definition not found", ready: true, target: aiTestTarget()},
+		{name: "no target, definition missing", ready: true, target: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, mockImpManager := newAiFallbackTestClient(tt.ready, aiFallbackSettings(byName, nil), &mockEvaluator{result: nil})
+			if tt.mutate != nil {
+				tt.mutate(client)
+			}
+
+			got := GetAiConfig(client, "ai-config", aiconfig.LlmCallParserInstance, tt.target, nil)
+
+			assertFallback(t, got, "fallback_variant")
+			assertNoImpressions(t, mockImpManager)
+		})
+	}
+}
+
+func TestGetAiConfig_FallbackOnBlankName(t *testing.T) {
+	global := llmCallFallback()
+	client, mockImpManager := newAiFallbackTestClient(true, aiFallbackSettings(nil, &global), &mockEvaluator{})
+
+	got := GetAiConfig(client, "  ", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
+
+	assertFallback(t, got, "fallback_variant")
+	assertNoImpressions(t, mockImpManager)
+}
+
+func TestGetAiConfig_FallbackOnEvaluatorDefinitionNotFound(t *testing.T) {
+	// The evaluator resolves the fallback itself for a missing definition; GetAiConfig must still
+	// return it untracked, without the "definition not found" label being treated as a mismatch.
+	fallbackValue := fallbackLlmCallValue
+	mockEval := &mockEvaluator{result: &evaluator.Result{
+		Treatment: "fallback_variant", Label: "fallback - definition not found", Config: &fallbackValue,
+	}}
+	client, mockImpManager := newAiFallbackTestClient(true, aiFallbackSettings(map[string]settings.FallbackConfig{"ai-config": llmCallFallback()}, nil), mockEval)
+
 	got := GetAiConfig(client, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
-	if got == nil {
-		t.Fatal("expected non-nil wrapper")
-	}
 
-	customParser := aiconfig.ParserFunc[AnthropicCall](func(source aiconfig.ParseSource) (*AnthropicCall, error) {
-		return &AnthropicCall{}, nil
-	})
-	got2 := GetAiConfig(client, "ai-config", customParser, aiTestTarget(), nil)
-	if got2 == nil {
-		t.Fatal("expected non-nil wrapper")
+	assertFallback(t, got, "fallback_variant")
+	assertNoImpressions(t, mockImpManager)
+}
+
+func TestGetAiConfig_FallbackOnNotReadyTracksImpression(t *testing.T) {
+	client, mockImpManager := newAiFallbackTestClient(false, aiFallbackSettings(map[string]settings.FallbackConfig{"ai-config": llmCallFallback()}, nil), &mockEvaluator{})
+
+	got := GetAiConfig(client, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
+
+	assertFallback(t, got, "fallback_variant")
+	imp := assertOneImpression(t, mockImpManager, "fallback - not ready")
+	if imp.Treatment != "fallback_variant" {
+		t.Errorf("Treatment = %q, want fallback_variant", imp.Treatment)
 	}
+	if imp.EntityType != entityTypeAiConfig {
+		t.Errorf("EntityType = %q, want %q", imp.EntityType, entityTypeAiConfig)
+	}
+}
+
+func TestGetAiConfig_FallbackOnControlEvaluation(t *testing.T) {
+	mockEval := &mockEvaluator{result: &evaluator.Result{
+		Treatment: evaluator.Control, Label: "targeting rule 1", Type: "ai", Subtype: "llm_call",
+	}}
+	client, mockImpManager := newAiFallbackTestClient(true, aiFallbackSettings(map[string]settings.FallbackConfig{"ai-config": llmCallFallback()}, nil), mockEval)
+
+	got := GetAiConfig(client, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
+
+	assertFallback(t, got, "fallback_variant")
+	imp := assertOneImpression(t, mockImpManager, "fallback - targeting rule 1")
+	if imp.Treatment != "fallback_variant" {
+		t.Errorf("Treatment = %q, want fallback_variant", imp.Treatment)
+	}
+}
+
+func TestGetAiConfig_FallbackAlreadyResolvedByEvaluatorIsNotPrefixedTwice(t *testing.T) {
+	// A fallback whose variant is literally "control" comes back from the evaluator still as
+	// control, but with the prefixed label and the fallback's config.
+	fallbackValue := fallbackLlmCallValue
+	mockEval := &mockEvaluator{result: &evaluator.Result{
+		Treatment: evaluator.Control, Label: "fallback - targeting rule 1", Config: &fallbackValue, Type: "ai", Subtype: "llm_call",
+	}}
+	fallback := settings.FallbackConfig{Variant: "control", Value: map[string]interface{}{"provider": "openai", "model": "fallback-model"}}
+	client, mockImpManager := newAiFallbackTestClient(true, aiFallbackSettings(map[string]settings.FallbackConfig{"ai-config": fallback}, nil), mockEval)
+
+	got := GetAiConfig(client, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
+
+	if got.Variant() != "control" || got.ParsedValue() != nil {
+		t.Errorf("got Variant() = %q, ParsedValue() = %+v; want control with no parsed payload", got.Variant(), got.ParsedValue())
+	}
+	assertOneImpression(t, mockImpManager, "fallback - targeting rule 1")
+}
+
+func TestGetAiConfig_FallbackOnTypeMismatch(t *testing.T) {
+	configStr := `{"color":"blue"}`
+	mockEval := &mockEvaluator{result: &evaluator.Result{Treatment: "on", Label: "l", Config: &configStr}}
+	client, mockImpManager := newAiFallbackTestClient(true, aiFallbackSettings(map[string]settings.FallbackConfig{"standard-config": llmCallFallback()}, nil), mockEval)
+
+	got := GetAiConfig(client, "standard-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
+
+	assertFallback(t, got, "fallback_variant")
+	imp := assertOneImpression(t, mockImpManager, "fallback - exception")
+	if imp.EntityType != entityTypeConfig {
+		t.Errorf("EntityType = %q, want %q", imp.EntityType, entityTypeConfig)
+	}
+}
+
+func TestGetAiConfig_FallbackOnTypeMismatchWithoutTarget(t *testing.T) {
+	client, mockImpManager := newAiFallbackTestClient(true, aiFallbackSettings(map[string]settings.FallbackConfig{"standard-config": llmCallFallback()}, nil), &mockEvaluator{})
+	storage := mutexmap.NewMMSplitStorage(flagsets.NewFlagSetFilter(nil))
+	storage.Update([]dtos.SplitDTO{
+		{Name: "standard-config", Status: "ACTIVE", DefaultTreatment: "on", Configurations: map[string]string{"on": `{"color":"blue"}`}},
+	}, nil, -1)
+	client.storages.splits = storage
+
+	got := GetAiConfig(client, "standard-config", aiconfig.LlmCallParserInstance, nil, nil)
+
+	assertFallback(t, got, "fallback_variant")
+	assertNoImpressions(t, mockImpManager)
+}
+
+func TestGetAiConfig_GlobalFallback(t *testing.T) {
+	global := llmCallFallback()
+	client, _ := newAiFallbackTestClient(true, aiFallbackSettings(nil, &global), &mockEvaluator{result: nil})
+
+	got := GetAiConfig(client, "any-ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
+
+	assertFallback(t, got, "fallback_variant")
+}
+
+func TestGetAiConfig_ByNameFallbackTakesPrecedenceOverGlobal(t *testing.T) {
+	global := settings.FallbackConfig{Variant: "global_variant", Value: map[string]interface{}{"model": "global-model"}}
+	client, _ := newAiFallbackTestClient(true, aiFallbackSettings(map[string]settings.FallbackConfig{"ai-config": llmCallFallback()}, &global), &mockEvaluator{result: nil})
+
+	got := GetAiConfig(client, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
+
+	assertFallback(t, got, "fallback_variant")
+}
+
+func TestGetAiConfig_FallbackParserErrorKeepsVariant(t *testing.T) {
+	client, _ := newAiFallbackTestClient(true, aiFallbackSettings(map[string]settings.FallbackConfig{"ai-config": llmCallFallback()}, nil), &mockEvaluator{result: nil})
+	failingParser := aiconfig.ParserFunc[aiconfig.LlmCall](func(aiconfig.ParseSource) (*aiconfig.LlmCall, error) {
+		return nil, errors.New("boom")
+	})
+
+	got := GetAiConfig(client, "ai-config", failingParser, aiTestTarget(), nil)
+
+	if got.Variant() != "fallback_variant" || got.Value()["model"] != "fallback-model" {
+		t.Errorf("got Variant() = %q, Value() = %v; want the fallback variant and value", got.Variant(), got.Value())
+	}
+	if got.ParsedValue() != nil {
+		t.Errorf("ParsedValue() = %+v, want nil", got.ParsedValue())
+	}
+}
+
+func TestGetAiConfig_NilParserIgnoresFallback(t *testing.T) {
+	client, mockImpManager := newAiFallbackTestClient(true, aiFallbackSettings(map[string]settings.FallbackConfig{"ai-config": llmCallFallback()}, nil), &mockEvaluator{result: nil})
+
+	got := GetAiConfig[aiconfig.LlmCall](client, "ai-config", nil, aiTestTarget(), nil)
+
+	assertControl(t, aiconfig.LlmCall{}, got)
+	assertNoImpressions(t, mockImpManager)
 }

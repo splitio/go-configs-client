@@ -38,3 +38,9 @@ func (LlmCallParser) Parse(source ParseSource) (*LlmCall, error) {
 		MaxTokens:    raw.maxTokens,
 	}, nil
 }
+
+// ParseUntyped implements UntypedParser, so LlmCallParserInstance can also be passed to the
+// ConfigsClient.GetAiConfig method. The payload is a *LlmCall.
+func (p LlmCallParser) ParseUntyped(source ParseSource) (any, error) {
+	return untypedResult(p.Parse(source))
+}

@@ -90,6 +90,7 @@ type ConfigDTO struct {
 	Sets         []string               `json:"sets,omitempty"`
 	Type         ConfigType             `json:"type,omitempty"`
 	Subtype      ConfigSubtype          `json:"subtype,omitempty"`
+	Status       string                 `json:"status,omitempty"` // only present on instant updates; "ARCHIVED" means removed
 }
 
 // EffectiveType returns the config's type, defaulting to ConfigTypeStandard when unset.

@@ -15,11 +15,49 @@ func NewJSONTokenDeserializer() *JSONTokenDeserializer {
 	return &JSONTokenDeserializer{}
 }
 
-// authResponse represents the auth service response structure (v3 format)
+// defaultConnDelaySeconds is used when the auth response has no valid connection delay
+const defaultConnDelaySeconds = 60
+
+// authResponse represents the auth service response. It supports both formats:
+//   - /v2/auth: {"pushEnabled": bool, "connDelay": number, "token": str}
+//   - /v3/auth: {"config": {"streaming": {"enabled": bool, "delay": number}}, "token": str}
+//
+// The streaming fields are pointers because nil means "absent", triggering the fallbacks below.
 type authResponse struct {
-	Token            string `json:"token"`
-	PushEnabled      bool   `json:"pushEnabled"`
-	ConnDelaySeconds int64  `json:"connDelaySeconds"`
+	Token       string `json:"token"`
+	PushEnabled *bool  `json:"pushEnabled"`
+	ConnDelay   *int64 `json:"connDelay"`
+	Config      *struct {
+		Streaming *struct {
+			Enabled *bool  `json:"enabled"`
+			Delay   *int64 `json:"delay"`
+		} `json:"streaming"`
+	} `json:"config"`
+}
+
+// pushEnabled resolves push capability from the legacy top-level field when present, falling back
+// to config.streaming.enabled otherwise (defaulting to false if neither is present).
+func (r *authResponse) pushEnabled() bool {
+	if r.PushEnabled != nil {
+		return *r.PushEnabled
+	}
+	if r.Config != nil && r.Config.Streaming != nil && r.Config.Streaming.Enabled != nil {
+		return *r.Config.Streaming.Enabled
+	}
+	return false
+}
+
+// connDelay resolves the connection delay (in seconds) from the legacy top-level field when present,
+// falling back to config.streaming.delay. Defaults to 60 if neither is present or the value is negative.
+func (r *authResponse) connDelay() int64 {
+	delay := r.ConnDelay
+	if delay == nil && r.Config != nil && r.Config.Streaming != nil {
+		delay = r.Config.Streaming.Delay
+	}
+	if delay == nil || *delay < 0 {
+		return defaultConnDelaySeconds
+	}
+	return *delay
 }
 
 // jwtPayload represents the decoded JWT payload
@@ -46,17 +84,11 @@ func (d *JSONTokenDeserializer) Deserialize(rawBody []byte) (*JwtCredential, err
 		return nil, fmt.Errorf("failed to extract expiration from JWT: %w", err)
 	}
 
-	// Set defaults
-	connDelaySeconds := response.ConnDelaySeconds
-	if connDelaySeconds == 0 {
-		connDelaySeconds = 60 // default value
-	}
-
 	return &JwtCredential{
 		Token:            response.Token,
 		ExpiresAt:        expiresAt,
-		PushEnabled:      response.PushEnabled,
-		ConnDelaySeconds: connDelaySeconds,
+		PushEnabled:      response.pushEnabled(),
+		ConnDelaySeconds: response.connDelay(),
 	}, nil
 }
 

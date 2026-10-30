@@ -50,8 +50,19 @@ type HTTPCredentialFetcherConfig struct {
 // NewHTTPCredentialFetcher creates a new HTTP credential fetcher
 func NewHTTPCredentialFetcher(config HTTPCredentialFetcherConfig) *HTTPCredentialFetcher {
 	if config.HTTPClient == nil {
+		// Keep-alive is disabled so that every attempt uses a fresh connection: otherwise, when the server
+		// closes a reused connection, net/http transparently re-sends the request without going through
+		// our retry/backoff loop.
+		// http.DefaultTransport may have been replaced by another library (e.g. tracing instrumentation)
+		base, ok := http.DefaultTransport.(*http.Transport)
+		if !ok {
+			base = &http.Transport{Proxy: http.ProxyFromEnvironment}
+		}
+		transport := base.Clone()
+		transport.DisableKeepAlives = true
 		config.HTTPClient = &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout:   30 * time.Second,
+			Transport: transport,
 		}
 	}
 	if config.Deserializer == nil {

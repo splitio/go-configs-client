@@ -197,3 +197,46 @@ func TestAuthFetchSuccess(t *testing.T) {
 		}
 	})
 }
+
+// TestDefaultHTTPClientDisablesKeepAlives verifies that every auth attempt uses a fresh connection, so that
+// net/http cannot transparently re-send a request on a closed reused connection, bypassing the backoff loop.
+func TestDefaultHTTPClientDisablesKeepAlives(t *testing.T) {
+	fetcher := NewHTTPCredentialFetcher(HTTPCredentialFetcherConfig{Logger: logging.NewLogger(nil)})
+
+	transport, ok := fetcher.client.Transport.(*http.Transport)
+	if !ok || !transport.DisableKeepAlives {
+		t.Errorf("expected default HTTP client to use a transport with DisableKeepAlives = true")
+	}
+}
+
+// wrappedTransport mimics instrumentation libraries (e.g. tracing) that replace http.DefaultTransport
+// with their own RoundTripper.
+type wrappedTransport struct{ base http.RoundTripper }
+
+func (w wrappedTransport) RoundTrip(r *http.Request) (*http.Response, error) { return w.base.RoundTrip(r) }
+
+// TestNewHTTPCredentialFetcherWithReplacedDefaultTransport verifies that constructing a fetcher does not
+// panic when http.DefaultTransport is not an *http.Transport, and that keep-alives are still disabled.
+func TestNewHTTPCredentialFetcherWithReplacedDefaultTransport(t *testing.T) {
+	original := http.DefaultTransport
+	http.DefaultTransport = wrappedTransport{base: original}
+	defer func() { http.DefaultTransport = original }()
+
+	var fetcher *HTTPCredentialFetcher
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("NewHTTPCredentialFetcher panicked with a replaced http.DefaultTransport: %v", r)
+			}
+		}()
+		fetcher = NewHTTPCredentialFetcher(HTTPCredentialFetcherConfig{Logger: logging.NewLogger(nil)})
+	}()
+
+	transport, ok := fetcher.client.Transport.(*http.Transport)
+	if !ok || !transport.DisableKeepAlives {
+		t.Errorf("expected fallback transport with DisableKeepAlives = true")
+	}
+	if transport.Proxy == nil {
+		t.Errorf("expected fallback transport to honor proxy environment variables")
+	}
+}

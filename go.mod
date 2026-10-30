@@ -1,10 +1,10 @@
 module github.com/splitio/go-configs-client
 
-go 1.22.5
+go 1.21
 
 require (
-	github.com/splitio/go-split-commons/v10 v10.2.0
-	github.com/splitio/go-toolkit/v5 v5.5.0
+	github.com/splitio/go-split-commons/v10 v10.3.0
+	github.com/splitio/go-toolkit/v5 v5.6.0
 )
 
 require (

@@ -68,13 +68,13 @@ func (s *SegmentFetcher) Fetch(
 		changeNumber = fetchOptions.ChangeNumber()
 	}
 
-	// Build URL: /api/v1/segmentChanges/{name}?since={changeNumber}
-	path := fmt.Sprintf("%s/%s?since=%d", segmentChangesEndpointPath, name, changeNumber)
+	// Build URL: /api/v1/segmentChanges/{name}; since/till query params and cache headers come from fetchOptions
+	path := fmt.Sprintf("%s/%s", segmentChangesEndpointPath, name)
 
 	s.logger.Debug(fmt.Sprintf("Fetching segment %s with since=%d", name, changeNumber))
 
 	// Fetch with JWT auth and 401 retry
-	data, err := s.fetchSegmentRaw(path)
+	data, err := s.fetchSegmentRaw(path, fetchOptions)
 	if err != nil {
 		s.logger.Error(fmt.Sprintf("Failed to fetch segment %s: %v", name, err))
 		return nil, err
@@ -99,9 +99,9 @@ func (s *SegmentFetcher) Fetch(
 }
 
 // fetchSegmentRaw performs the HTTP request for segments with 401 retry logic
-func (s *SegmentFetcher) fetchSegmentRaw(url string) ([]byte, error) {
+func (s *SegmentFetcher) fetchSegmentRaw(url string, params *service.SegmentRequestParams) ([]byte, error) {
 	// Try to fetch with current credential
-	data, err := s.fetchSegmentWithAuth(url)
+	data, err := s.fetchSegmentWithAuth(url, params)
 	if err != nil {
 		// Check if it's a 401 error - retry once with new token
 		if s.httpFetcherBase.is401Error(err) {
@@ -111,7 +111,7 @@ func (s *SegmentFetcher) fetchSegmentRaw(url string) ([]byte, error) {
 			s.authProvider.Invalidate()
 
 			// Retry once with fresh credential
-			data, retryErr := s.fetchSegmentWithAuth(url)
+			data, retryErr := s.fetchSegmentWithAuth(url, params)
 			if retryErr != nil {
 				s.logger.Error(fmt.Sprintf("Failed to fetch after token refresh: %v", retryErr))
 				return nil, retryErr
@@ -125,7 +125,7 @@ func (s *SegmentFetcher) fetchSegmentRaw(url string) ([]byte, error) {
 }
 
 // fetchSegmentWithAuth performs a single segment fetch attempt with JWT authentication
-func (s *SegmentFetcher) fetchSegmentWithAuth(url string) ([]byte, error) {
+func (s *SegmentFetcher) fetchSegmentWithAuth(url string, params *service.SegmentRequestParams) ([]byte, error) {
 	// Get JWT credential from auth provider
 	credential, err := s.authProvider.Credential()
 	if err != nil {
@@ -141,6 +141,7 @@ func (s *SegmentFetcher) fetchSegmentWithAuth(url string) ([]byte, error) {
 	// Create custom fetch options for segments (no additional query params)
 	customFetchOptions := &segmentFetchOptions{
 		sdkVersion: s.metadata.SDKVersion,
+		params:     params,
 	}
 
 	data, err := client.Get(url, customFetchOptions)
@@ -154,10 +155,17 @@ func (s *SegmentFetcher) fetchSegmentWithAuth(url string) ([]byte, error) {
 // segmentFetchOptions implements service.RequestParams for segment fetching
 type segmentFetchOptions struct {
 	sdkVersion string
+	params     *service.SegmentRequestParams
 }
 
 // Apply applies custom headers for Harness FME
 func (s *segmentFetchOptions) Apply(req *http.Request) error {
+	// since/till query params and Cache-Control: no-cache (on-demand fetches)
+	if s.params != nil {
+		if err := s.params.Apply(req); err != nil {
+			return err
+		}
+	}
 	// Set Harness FME SDK version header
 	req.Header.Set("x-harness-fme-sdk-version", s.sdkVersion)
 	// Remove Split SDK version header (not needed for Harness)

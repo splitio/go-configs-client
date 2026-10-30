@@ -31,7 +31,7 @@ func (m *mockEvaluator) EvaluateFeatureByFlagSets(matchingKey string, bucketingK
 }
 
 // Helper to create a test client with the given status
-func createTestClient(ready bool, cfg *settings.ConfigsClientSettings, logger logging.LoggerInterface, eval evaluator.Interface) *ConfigsClientImpl {
+func createTestClient(ready bool, cfg *settings.ConfigsClientSettings, logger logging.LoggerInterface, eval evaluator.Interface) *ConfigsClient {
 	if cfg == nil {
 		cfg = &settings.ConfigsClientSettings{
 			Advanced: settings.AdvancedConfig{},
@@ -41,7 +41,7 @@ func createTestClient(ready bool, cfg *settings.ConfigsClientSettings, logger lo
 	// Create fallback calculator from config
 	fallbackCalculator := createFallbackTreatmentCalculator(&cfg.Advanced, logger)
 
-	client := &ConfigsClientImpl{
+	client := &ConfigsClient{
 		cfg:                cfg,
 		logger:             logger,
 		evaluator:          eval,
@@ -572,7 +572,7 @@ func TestGetConfigInvalidJSON(t *testing.T) {
 
 func TestParseConfigFromResult(t *testing.T) {
 	logger := logging.NewLogger(nil)
-	client := &ConfigsClientImpl{
+	client := &ConfigsClient{
 		logger: logger,
 	}
 
@@ -672,7 +672,7 @@ func TestDestroy(t *testing.T) {
 
 	t.Run("sets status to destroyed", func(t *testing.T) {
 		mockSync := &mockSyncManager{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:      logger,
 			apikey:      "test-key",
 			startTime:   time.Now().UTC(),
@@ -694,7 +694,7 @@ func TestDestroy(t *testing.T) {
 
 	t.Run("calls sync manager Stop", func(t *testing.T) {
 		mockSync := &mockSyncManager{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:      logger,
 			apikey:      "test-key",
 			startTime:   time.Now().UTC(),
@@ -715,7 +715,7 @@ func TestDestroy(t *testing.T) {
 		mockTelemetry := &mockTelemetryStorage{}
 		startTime := time.Now().UTC().Add(-5 * time.Minute) // 5 minutes ago
 
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:      logger,
 			apikey:      "test-key",
 			startTime:   startTime,
@@ -744,7 +744,7 @@ func TestDestroy(t *testing.T) {
 
 	t.Run("handles nil telemetry storage gracefully", func(t *testing.T) {
 		mockSync := &mockSyncManager{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:      logger,
 			apikey:      "test-key",
 			startTime:   time.Now().UTC(),
@@ -768,7 +768,7 @@ func TestDestroy(t *testing.T) {
 		mockTelemetry := &mockTelemetryStorage{}
 		startTime := time.Now().UTC().Add(-1 * time.Second) // 1 second ago
 
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:      logger,
 			apikey:      "test-key",
 			startTime:   startTime,
@@ -806,7 +806,7 @@ func TestDestroy(t *testing.T) {
 
 	t.Run("IsDestroyed returns false before Destroy is called", func(t *testing.T) {
 		mockSync := &mockSyncManager{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:      logger,
 			apikey:      "test-key",
 			startTime:   time.Now().UTC(),
@@ -877,7 +877,7 @@ func TestImpressionRecording(t *testing.T) {
 
 		mockImpManager := &mockImpressionManager{}
 		mockImpStorage := &mockImpressionStorage{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:            logger,
 			evaluator:         mockEval,
 			impressionManager: mockImpManager,
@@ -945,7 +945,7 @@ func TestImpressionRecording(t *testing.T) {
 
 		mockImpManager := &mockImpressionManager{}
 		mockImpStorage := &mockImpressionStorage{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:            logger,
 			evaluator:         mockEval,
 			impressionManager: mockImpManager,
@@ -996,7 +996,7 @@ func TestImpressionRecording(t *testing.T) {
 
 		mockImpManager := &mockImpressionManager{}
 		mockImpStorage := &mockImpressionStorage{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:            logger,
 			evaluator:         mockEval,
 			impressionManager: mockImpManager,
@@ -1045,7 +1045,7 @@ func TestImpressionRecording(t *testing.T) {
 
 		mockImpManager := &mockImpressionManager{}
 		mockImpStorage := &mockImpressionStorage{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:            logger,
 			evaluator:         mockEval,
 			impressionManager: mockImpManager,
@@ -1069,36 +1069,62 @@ func TestImpressionRecording(t *testing.T) {
 		}
 	})
 
-	t.Run("does not record impression when SDK not ready", func(t *testing.T) {
-		configStr := `{"value":"test"}`
-		mockEval := &mockEvaluator{
-			result: &evaluator.Result{
-				Treatment:         "on",
-				Label:             "rule",
-				SplitChangeNumber: 111111111,
-				Config:            &configStr,
-			},
-		}
-
+	t.Run("records 'not ready' impression when SDK not ready and target provided", func(t *testing.T) {
 		mockImpManager := &mockImpressionManager{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:            logger,
-			evaluator:         mockEval,
+			evaluator:         &mockEvaluator{},
+			impressionManager: mockImpManager,
+			storages:          sdkStorages{impressions: &mockImpressionStorage{}},
+		}
+		client.status.Store(sdkStatusInitializing) // Not ready
+
+		target := &Target{Key: Key{MatchingKey: "user-abc"}}
+
+		config := client.GetConfig("test-config", target, nil)
+
+		if config.Variant() != "control" {
+			t.Errorf("expected control variant, got %s", config.Variant())
+		}
+		if len(mockImpManager.processedImpressions) != 1 {
+			t.Fatalf("expected 1 impression when SDK not ready, got %d", len(mockImpManager.processedImpressions))
+		}
+		imp := mockImpManager.processedImpressions[0]
+		if imp.Label != "not ready" || imp.Treatment != "control" || imp.KeyName != "user-abc" {
+			t.Errorf("unexpected impression: %+v", imp)
+		}
+	})
+
+	t.Run("does not record impression when SDK not ready and no target", func(t *testing.T) {
+		mockImpManager := &mockImpressionManager{}
+		client := &ConfigsClient{
+			logger:            logger,
+			evaluator:         &mockEvaluator{},
 			impressionManager: mockImpManager,
 		}
 		client.status.Store(sdkStatusInitializing) // Not ready
 
-		target := &Target{
-			Key: Key{
-				MatchingKey: "user-abc",
-			},
-		}
+		client.GetConfig("test-config", nil, nil)
 
-		client.GetConfig("test-config", target, nil)
-
-		// No impression should be recorded when SDK not ready
 		if len(mockImpManager.processedImpressions) != 0 {
-			t.Errorf("expected 0 impressions when SDK not ready, got %d", len(mockImpManager.processedImpressions))
+			t.Errorf("expected 0 impressions without target, got %d", len(mockImpManager.processedImpressions))
+		}
+	})
+
+	t.Run("does not record impression when SDK not ready and config name is empty", func(t *testing.T) {
+		mockImpManager := &mockImpressionManager{}
+		client := &ConfigsClient{
+			logger:            logger,
+			evaluator:         &mockEvaluator{},
+			impressionManager: mockImpManager,
+			storages:          sdkStorages{impressions: &mockImpressionStorage{}},
+		}
+		client.status.Store(sdkStatusInitializing) // Not ready
+
+		client.GetConfig("", &Target{Key: Key{MatchingKey: "user-abc"}}, nil)
+
+		if len(mockImpManager.processedImpressions) != 0 {
+			t.Errorf("expected 0 impressions for empty config name, got %d", len(mockImpManager.processedImpressions))
 		}
 	})
 
@@ -1113,7 +1139,7 @@ func TestImpressionRecording(t *testing.T) {
 			},
 		}
 
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:            logger,
 			evaluator:         mockEval,
 			impressionManager: nil, // nil impression manager
@@ -1147,7 +1173,7 @@ func TestImpressionRecording(t *testing.T) {
 
 		mockImpManager := &mockImpressionManager{}
 		mockImpStorage := &mockImpressionStorage{}
-		client := &ConfigsClientImpl{
+		client := &ConfigsClient{
 			logger:            logger,
 			evaluator:         mockEval,
 			impressionManager: mockImpManager,
@@ -1196,14 +1222,14 @@ func TestImpressionRecording(t *testing.T) {
 func TestGetConfigAfterDestroy(t *testing.T) {
 	logger := logging.NewLogger(nil)
 
-	t.Run("returns control after destroy", func(t *testing.T) {
+	t.Run("returns fallback config after destroy", func(t *testing.T) {
 		mockEval := &mockEvaluator{
 			result: &evaluator.Result{
 				Treatment: "on",
 			},
 		}
 
-		// Create client with fallback configs to verify control is returned instead
+		// Create client with fallback configs to verify the fallback is returned instead of the evaluation
 		cfg := &settings.ConfigsClientSettings{
 			Advanced: settings.AdvancedConfig{
 				FallbackConfigs: &settings.FallbackConfigs{
@@ -1238,7 +1264,7 @@ func TestGetConfigAfterDestroy(t *testing.T) {
 		// Destroy the client
 		client.Destroy()
 
-		// GetConfig should return control, not fallback
+		// GetConfig should return the fallback config
 		target := &Target{
 			Key: Key{
 				MatchingKey: "user-123",
@@ -1246,13 +1272,12 @@ func TestGetConfigAfterDestroy(t *testing.T) {
 		}
 		result := client.GetConfig("test-config", target, nil)
 
-		if result.Variant() != "control" {
-			t.Errorf("expected variant 'control' after destroy, got '%s'", result.Variant())
+		if result.Variant() != "fallback_variant" {
+			t.Errorf("expected variant 'fallback_variant' after destroy, got '%s'", result.Variant())
 		}
 
-		// Value should be empty object
-		if len(result.Value()) != 0 {
-			t.Errorf("expected empty value after destroy, got %v", result.Value())
+		if result.Value()["fallback"] != "value" {
+			t.Errorf("expected fallback value after destroy, got %v", result.Value())
 		}
 	})
 
@@ -1317,7 +1342,7 @@ func TestConfigType(t *testing.T) {
 
 	// newClientWithSplits builds a test client whose split storage is seeded with the given
 	// definitions, so configType can read type/subtype back from storage.
-	newClientWithSplits := func(defs ...dtos.SplitDTO) *ConfigsClientImpl {
+	newClientWithSplits := func(defs ...dtos.SplitDTO) *ConfigsClient {
 		client := createTestClient(true, nil, logger, &mockEvaluator{})
 		store := mutexmap.NewMMSplitStorage(flagsets.NewFlagSetFilter([]string{}))
 		store.Update(defs, nil, 1)

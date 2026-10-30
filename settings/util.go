@@ -36,10 +36,13 @@ func NormalizeSDKConf(sdkConfig AdvancedConfig) (conf.AdvancedConfig, []error) {
 		config.AuthServiceURL = sdkConfig.AuthServiceURL
 	}
 
-	// MS1: Streaming and Telemetry not supported (internal defaults)
-	config.StreamingServiceURL = ""
+	config.StreamingEnabled = sdkConfig.SyncMode != SyncModePolling
+	if strings.TrimSpace(sdkConfig.StreamingURL) != "" {
+		// StreamingURL is a base URL; the SSE path is appended here
+		config.StreamingServiceURL = strings.TrimRight(strings.TrimSpace(sdkConfig.StreamingURL), "/") + "/sse"
+	}
+	// MS1: Telemetry not supported (internal default)
 	config.TelemetryServiceURL = ""
-	config.StreamingEnabled = false
 
 	return config, nil
 }

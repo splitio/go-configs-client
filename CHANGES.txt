@@ -1,3 +1,8 @@
+1.0.0-beta4 (Oct 30, 2026)
+ - Add support for streaming synchronization, enabled by default and configurable via `Advanced.SyncMode` (`settings.SyncModeStreaming` or `settings.SyncModePolling`).
+ - Add support for fallback configs in `GetAiConfig`, via `Advanced.FallbackConfigs`.
+ - Breaking change: `ConfigsClient` is now a concrete struct (previously `ConfigsClientImpl`); `NewClient` returns `*ConfigsClient` instead of the removed `ConfigsClient` interface, and `GetAiConfig` now takes a `*ConfigsClient`.
+
 1.0.0-beta3 (Aug 26, 2026)
  - Add client's `getAiConfig` method.
 

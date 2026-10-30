@@ -35,3 +35,45 @@ type ParserFunc[T any] func(source ParseSource) (*T, error)
 func (f ParserFunc[T]) Parse(source ParseSource) (*T, error) {
 	return f(source)
 }
+
+// ParseUntyped implements UntypedParser, so a ParserFunc can be passed to either form of
+// GetAiConfig.
+func (f ParserFunc[T]) ParseUntyped(source ParseSource) (any, error) {
+	return untypedResult(f(source))
+}
+
+// UntypedParser is the non-generic counterpart of Parser, taken by the ConfigsClient.GetAiConfig
+// method: Go methods cannot declare type parameters, so the method can't accept a Parser[T]. Its
+// payload comes back as an any that callers recover with a type assertion.
+//
+// ParseUntyped follows the same contract as Parser.Parse. When there is no payload, return an
+// untyped nil rather than a nil pointer: a nil pointer stored in an any reads as "payload present".
+// The built-in LlmCallParser and ParserFunc implement UntypedParser; wrap any other Parser[T] with
+// Untyped.
+type UntypedParser interface {
+	ParseUntyped(source ParseSource) (any, error)
+}
+
+// Untyped adapts a Parser[T] to UntypedParser. A nil *T from p is surfaced as an untyped nil.
+func Untyped[T any](p Parser[T]) UntypedParser {
+	if p == nil {
+		return nil
+	}
+	return untypedParser[T]{parser: p}
+}
+
+type untypedParser[T any] struct {
+	parser Parser[T]
+}
+
+func (u untypedParser[T]) ParseUntyped(source ParseSource) (any, error) {
+	return untypedResult(u.parser.Parse(source))
+}
+
+// untypedResult boxes a typed parser result in an any, turning a nil *T into an untyped nil.
+func untypedResult[T any](parsed *T, err error) (any, error) {
+	if parsed == nil {
+		return nil, err
+	}
+	return parsed, err
+}

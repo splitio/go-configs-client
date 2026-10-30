@@ -23,10 +23,15 @@ const (
 	MaxTreatmentLength = 100
 	// Treatment regexp
 	TreatmentRegexp = "^[0-9]+[.a-zA-Z0-9_-]*$|^[a-zA-Z]+[a-zA-Z0-9_-]*$"
+
+	// SyncModeStreaming synchronizes with the backend via streaming (SSE), falling back to polling on failure
+	SyncModeStreaming = "streaming"
+	// SyncModePolling synchronizes with the backend via polling only
+	SyncModePolling = "polling"
 )
 
 // MS1: Internal matcher rules (not user-configurable)
-var featureFlagsRules = []string{constants.MatcherTypeAllKeys, constants.MatcherTypeInSegment, constants.MatcherTypeWhitelist, constants.MatcherTypeEqualTo, constants.MatcherTypeGreaterThanOrEqualTo, constants.MatcherTypeLessThanOrEqualTo, constants.MatcherTypeBetween,
+var configRules = []string{constants.MatcherTypeAllKeys, constants.MatcherTypeInSegment, constants.MatcherTypeWhitelist, constants.MatcherTypeEqualTo, constants.MatcherTypeGreaterThanOrEqualTo, constants.MatcherTypeLessThanOrEqualTo, constants.MatcherTypeBetween,
 	constants.MatcherTypeEqualToSet, constants.MatcherTypePartOfSet, constants.MatcherTypeContainsAllOfSet, constants.MatcherTypeContainsAnyOfSet, constants.MatcherTypeStartsWith, constants.MatcherTypeEndsWith, constants.MatcherTypeContainsString, constants.MatcherTypeInSplitTreatment,
 	constants.MatcherTypeEqualToBoolean, constants.MatcherTypeMatchesString, constants.MatcherEqualToSemver, constants.MatcherTypeGreaterThanOrEqualToSemver, constants.MatcherTypeLessThanOrEqualToSemver, constants.MatcherTypeBetweenSemver, constants.MatcherTypeInListSemver,
 	constants.MatcherTypeInRuleBasedSegment}
@@ -35,9 +40,9 @@ var ruleBasedSegmentRules = []string{constants.MatcherTypeAllKeys, constants.Mat
 	constants.MatcherTypeEqualToBoolean, constants.MatcherTypeMatchesString, constants.MatcherEqualToSemver, constants.MatcherTypeGreaterThanOrEqualToSemver, constants.MatcherTypeLessThanOrEqualToSemver, constants.MatcherTypeBetweenSemver, constants.MatcherTypeInListSemver,
 	constants.MatcherTypeInRuleBasedSegment}
 
-// GetFeatureFlagRules returns the internal feature flag matcher rules (MS1: not user-configurable)
-func GetFeatureFlagRules() []string {
-	return featureFlagsRules
+// GetConfigRules returns the internal config matcher rules (MS1: not user-configurable)
+func GetConfigRules() []string {
+	return configRules
 }
 
 // GetRuleBasedSegmentRules returns the internal rule-based segment matcher rules (MS1: not user-configurable)
@@ -90,6 +95,8 @@ type FallbackConfigs struct {
 // - AuthFetchAttemptPeriod - Period to wait before retrying auth fetch after all retries exhausted (default: 2 hours)
 // - RetryEnabled - Enable/disable retry logic
 // - FallbackConfigs - Fallback configurations to use when evaluation fails
+// - SyncMode - Sync mode with the backend: SyncModeStreaming (default) or SyncModePolling
+// - StreamingURL - Base URL for the streaming (SSE) service
 type AdvancedConfig struct {
 	HTTPTimeout            int
 	AuthServiceURL         string
@@ -99,6 +106,8 @@ type AdvancedConfig struct {
 	AuthFetchAttemptPeriod time.Duration // Period to wait before retrying auth after all retries exhausted
 	RetryEnabled           bool
 	FallbackConfigs        *FallbackConfigs // Fallback configurations for when evaluation fails
+	SyncMode               string           // Sync mode with the backend: SyncModeStreaming (default) or SyncModePolling
+	StreamingURL           string           // Base URL for the streaming (SSE) service
 }
 
 // Default returns a ConfigsClientSettings struct with all the default values
@@ -119,6 +128,8 @@ func Default() *ConfigsClientSettings {
 			QueueSize:              10000,                      // Queue size for events and impressions
 			AuthFetchAttemptPeriod: 2 * time.Hour,              // Default: 2 hours between auth retry attempts
 			RetryEnabled:           true,
+			SyncMode:               defaultSyncMode,
+			StreamingURL:           defaultStreamingServiceURL, // Default streaming endpoint
 		},
 	}
 }
