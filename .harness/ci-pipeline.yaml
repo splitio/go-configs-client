@@ -169,7 +169,4 @@ pipeline:
     ci:
       codebase:
         repoName: go-configs-client
-        build:
-          type: branch
-          spec:
-            branch: <+trigger.branch>
+        build: <+input>
