@@ -58,36 +58,15 @@ pipeline:
                     image: golang:1.22.5
                     shell: Sh
                     command: go mod tidy
-              - parallel:
-                  - step:
-                      type: Run
-                      name: Run Tests
-                      identifier: run_tests
-                      spec:
-                        connectorRef: account.dockerhub_harnesscie
-                        image: golang:1.22.5
-                        shell: Sh
-                        command: go test -coverprofile=coverage.out -count=1 -race ./...
-                  - step:
-                      type: Run
-                      name: Run Linters
-                      identifier: run_linters
-                      spec:
-                        connectorRef: account.dockerhub_harnesscie
-                        image: golang:1.22.5
-                        shell: Sh
-                        command: |-
-                          # Install golangci-lint if not available
-                          # .golangci.yml uses the v1 config format; golangci-lint v2 rejects it.
-                          which golangci-lint || curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v1.59.1/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.59.1
-                          # Existing code has lint debt; only report issues introduced relative to main.
-                          git fetch --no-tags origin main:refs/remotes/origin/main || true
-                          if git rev-parse -q --verify origin/main >/dev/null; then
-                            golangci-lint run --timeout=5m --new-from-rev=origin/main
-                          else
-                            echo "origin/main not available; linting the whole module"
-                            golangci-lint run --timeout=5m
-                          fi
+              - step:
+                  type: Run
+                  name: Run Tests
+                  identifier: run_tests
+                  spec:
+                    connectorRef: account.dockerhub_harnesscie
+                    image: golang:1.22.5
+                    shell: Sh
+                    command: go test -coverprofile=coverage.out -count=1 -race ./...
               - step:
                   name: harnessCoverage
                   identifier: harnessCoverage
@@ -105,6 +84,27 @@ pipeline:
                           overall_coverage_percent: ""
                           ignore_failure: "false"
                           exclude: "**/vendor/**,**/testdata/**,**/*_test.go,mocks/**,**/mocks/**,*.pb.go,**/*.pb.go,*.pb.gw.go,**/*.pb.gw.go,go-split-commons/**"
+              - step:
+                  type: Run
+                  name: Run Linters
+                  identifier: run_linters
+                  spec:
+                    connectorRef: account.dockerhub_harnesscie
+                    image: golang:1.22.5
+                    shell: Sh
+                    command: |-
+                      # Install golangci-lint if not available
+                      # .golangci.yml uses the v1 config format; golangci-lint v2 rejects it.
+                      which golangci-lint || curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v1.59.1/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.59.1
+                      # Existing code has lint debt; only report issues introduced relative to main.
+                      git fetch --no-tags origin main:refs/remotes/origin/main || true
+                      if git rev-parse -q --verify origin/main >/dev/null; then
+                        golangci-lint run --timeout=5m --new-from-rev=origin/main
+                      else
+                        echo "origin/main not available; linting the whole module"
+                        golangci-lint run --timeout=5m
+                      fi
+                contextType: Pipeline
               - step:
                   type: Run
                   name: Extract Version
