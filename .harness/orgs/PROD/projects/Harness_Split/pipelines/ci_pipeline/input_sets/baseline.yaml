@@ -1,0 +1,14 @@
+inputSet:
+  name: baseline
+  identifier: baseline
+  orgIdentifier: PROD
+  projectIdentifier: Harness_Split
+  pipeline:
+    identifier: ci_pipeline
+    properties:
+      ci:
+        codebase:
+          build:
+            type: branch
+            spec:
+              branch: main
