@@ -105,54 +105,6 @@ pipeline:
                         golangci-lint run --timeout=5m
                       fi
                 contextType: Pipeline
-              - step:
-                  type: Run
-                  name: Extract Version
-                  identifier: extract_version
-                  spec:
-                    connectorRef: account.dockerhub_harnesscie
-                    image: golang:1.22.5
-                    shell: Sh
-                    command: |-
-                      VERSION=$(cat harness/version.go | grep 'Version =' | awk '{print $4}' | tr -d '"')
-                      echo "VERSION=$VERSION"
-                      export VERSION
-              - step:
-                  type: Run
-                  name: SonarQube Scan
-                  identifier: sonarqube_scan
-                  spec:
-                    connectorRef: account.dockerhub_harnesscie
-                    image: golang:1.22.5
-                    shell: Sh
-                    command: |-
-                      # SonarQube scan
-                      # Requires SONAR_TOKEN and SONAR_HOST_URL to be set as secrets
-                      if [ -n "$SONAR_TOKEN" ]; then
-                        VERSION=$(cat harness/version.go | grep 'Version =' | awk '{print $4}' | tr -d '"')
-
-                        # Install sonar-scanner if needed
-                        which sonar-scanner || {
-                          wget -q https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-5.0.1.3006-linux.zip
-                          unzip -q sonar-scanner-cli-5.0.1.3006-linux.zip
-                          export PATH=$PWD/sonar-scanner-5.0.1.3006-linux/bin:$PATH
-                        }
-
-                        sonar-scanner \
-                          -Dsonar.host.url=$SONAR_HOST_URL \
-                          -Dsonar.login=$SONAR_TOKEN \
-                          -Dsonar.projectVersion=$VERSION
-                      else
-                        echo "Skipping SonarQube scan - SONAR_TOKEN not configured"
-                      fi
-                  when:
-                    stageStatus: Success
-                  failureStrategies:
-                    - onFailure:
-                        errors:
-                          - AllErrors
-                        action:
-                          type: Ignore
           platform:
             os: Linux
             arch: Amd64
