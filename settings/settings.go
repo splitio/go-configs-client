@@ -28,11 +28,16 @@ const (
 	SyncModeStreaming = "streaming"
 	// SyncModePolling synchronizes with the backend via polling only
 	SyncModePolling = "polling"
+	// SyncModeSingleSync fetches configuration once at initialization (retrying on failure per
+	// RetryEnabled) and never synchronizes again: no streaming connection and no polling.
+	// Impressions and events are still reported.
+	SyncModeSingleSync = "singleSync"
 )
 
-// MS1: Internal matcher rules (not user-configurable)
+// MS1: Internal matcher rules (not user-configurable).
+// IN_SPLIT_TREATMENT is intentionally absent: configs have no dependencies, so it is handled as an unsupported matcher.
 var configRules = []string{constants.MatcherTypeAllKeys, constants.MatcherTypeInSegment, constants.MatcherTypeWhitelist, constants.MatcherTypeEqualTo, constants.MatcherTypeGreaterThanOrEqualTo, constants.MatcherTypeLessThanOrEqualTo, constants.MatcherTypeBetween,
-	constants.MatcherTypeEqualToSet, constants.MatcherTypePartOfSet, constants.MatcherTypeContainsAllOfSet, constants.MatcherTypeContainsAnyOfSet, constants.MatcherTypeStartsWith, constants.MatcherTypeEndsWith, constants.MatcherTypeContainsString, constants.MatcherTypeInSplitTreatment,
+	constants.MatcherTypeEqualToSet, constants.MatcherTypePartOfSet, constants.MatcherTypeContainsAllOfSet, constants.MatcherTypeContainsAnyOfSet, constants.MatcherTypeStartsWith, constants.MatcherTypeEndsWith, constants.MatcherTypeContainsString,
 	constants.MatcherTypeEqualToBoolean, constants.MatcherTypeMatchesString, constants.MatcherEqualToSemver, constants.MatcherTypeGreaterThanOrEqualToSemver, constants.MatcherTypeLessThanOrEqualToSemver, constants.MatcherTypeBetweenSemver, constants.MatcherTypeInListSemver,
 	constants.MatcherTypeInRuleBasedSegment}
 var ruleBasedSegmentRules = []string{constants.MatcherTypeAllKeys, constants.MatcherTypeInSegment, constants.MatcherTypeWhitelist, constants.MatcherTypeEqualTo, constants.MatcherTypeGreaterThanOrEqualTo, constants.MatcherTypeLessThanOrEqualTo, constants.MatcherTypeBetween,
@@ -95,7 +100,10 @@ type FallbackConfigs struct {
 // - AuthFetchAttemptPeriod - Period to wait before retrying auth fetch after all retries exhausted (default: 2 hours)
 // - RetryEnabled - Enable/disable retry logic
 // - FallbackConfigs - Fallback configurations to use when evaluation fails
-// - SyncMode - Sync mode with the backend: SyncModeStreaming (default) or SyncModePolling
+// - SyncMode - Sync mode with the backend: SyncModeStreaming (default), SyncModePolling or
+// SyncModeSingleSync. Values match exactly (case-sensitive); an empty value means the default and an
+// unknown value falls back to the default with a warning. With SyncModeSingleSync, PollingRate and
+// StreamingURL are ignored, while PushRate, QueueSize, EventsURL and RetryEnabled still apply.
 // - StreamingURL - Base URL for the streaming (SSE) service
 type AdvancedConfig struct {
 	HTTPTimeout            int
@@ -106,7 +114,7 @@ type AdvancedConfig struct {
 	AuthFetchAttemptPeriod time.Duration // Period to wait before retrying auth after all retries exhausted
 	RetryEnabled           bool
 	FallbackConfigs        *FallbackConfigs // Fallback configurations for when evaluation fails
-	SyncMode               string           // Sync mode with the backend: SyncModeStreaming (default) or SyncModePolling
+	SyncMode               string           // Sync mode with the backend: SyncModeStreaming (default), SyncModePolling or SyncModeSingleSync
 	StreamingURL           string           // Base URL for the streaming (SSE) service
 }
 

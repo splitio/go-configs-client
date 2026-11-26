@@ -1,3 +1,11 @@
+1.0.0-beta5 (Nov 26, 2026)
+ - Extend `aiconfig.LlmCall` with the fields of the current LLM-call schema: `Effort`, `Prompt` (`System` and `Messages`), `Limits`, `ModelParameters`, `Tools` and `CustomProperties`. Mirrors the JavaScript SDK's `LlmCall`.
+ - Deprecate `aiconfig.LlmCall`'s `SystemPrompt`, `UserPrompt`, `Temperature`, `MaxTokens` and `TopP`, which will be removed in the next breaking change. Each is now an alias of its counterpart in the current schema — `Prompt.System`, the content of `Prompt.Messages`' last entry with role `"user"`, and the three `ModelParameters` keys of the same name. Both halves of a pair are always populated, from the current field when it holds a valid value and from the legacy one otherwise, so configs written in either schema keep working and either field can be read.
+ - Guardrails are not exposed on `aiconfig.LlmCall` yet: the schema's `guardrails` section, like any key it does not define, stays reachable through the config's raw value via `Value()`.
+ - A parser that returns an error or panics is now logged at Warning level, so a nil `ParsedValue()` on a non-control variant can be diagnosed. An error also discards any payload returned with it, matching the documented `Parser` contract. The built-in parser never fails.
+ - Add the `settings.SyncModeSingleSync` (`"singleSync"`) value for `Advanced.SyncMode`: the SDK fetches the configuration once at initialization (retrying a failed first fetch per `Advanced.RetryEnabled`) and then runs no streaming connection or polling, while impressions and events are still reported.
+ - An unknown `Advanced.SyncMode` value now prints a warning before falling back to `streaming` (it previously fell back silently), and an empty value is treated as `streaming`.
+
 1.0.0-beta4 (Oct 30, 2026)
  - Add support for streaming synchronization, enabled by default and configurable via `Advanced.SyncMode` (`settings.SyncModeStreaming` or `settings.SyncModePolling`).
  - Add support for fallback configs in `GetAiConfig`, via `Advanced.FallbackConfigs`.

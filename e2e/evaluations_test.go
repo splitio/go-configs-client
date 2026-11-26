@@ -333,6 +333,12 @@ type mockBackend struct {
 	// without sleeping.
 	configsRequests chan struct{}
 
+	// requestCounts counts every request by endpoint kind (see requestKind), and failConfigsLeft
+	// is how many upcoming /configs requests still get a 500. Single sync tests use both to prove
+	// how many fetches happened and to exercise the failed-first-fetch retry.
+	requestCounts   map[string]int
+	failConfigsLeft int
+
 	Server *httptest.Server
 }
 
@@ -362,6 +368,7 @@ func newMockBackendFromData(t *testing.T, configsData []byte) *mockBackend {
 		till:            till,
 		authToken:       defaultMockAuthToken,
 		configsRequests: make(chan struct{}, 64),
+		requestCounts:   make(map[string]int),
 	}
 	b.Server = httptest.NewServer(http.HandlerFunc(b.handle))
 	return b
@@ -400,6 +407,52 @@ func (b *mockBackend) isFullResyncOnPoll() bool {
 	return b.fullResyncOnPoll
 }
 
+// requestKind classifies a request path the same way handle routes it.
+func requestKind(path string) string {
+	switch {
+	case strings.Contains(path, "/auth"):
+		return "auth"
+	case strings.Contains(path, "/configs"):
+		return "configs"
+	case strings.Contains(path, "/segmentChanges"):
+		return "segments"
+	case strings.Contains(path, "/events/bulk"):
+		return "events"
+	case strings.Contains(path, "/testImpressions/bulk"):
+		return "impressions"
+	default:
+		return "other"
+	}
+}
+
+// RequestCount returns how many requests of the given kind (auth, configs, segments, events,
+// impressions, other) the backend has received so far.
+func (b *mockBackend) RequestCount(kind string) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.requestCounts[kind]
+}
+
+// FailNextConfigsRequests makes the next n /configs requests return 500.
+func (b *mockBackend) FailNextConfigsRequests(n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.failConfigsLeft = n
+}
+
+// recordRequest counts the request and reports whether it must fail (injected /configs failure).
+func (b *mockBackend) recordRequest(path string) (fail bool) {
+	kind := requestKind(path)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.requestCounts[kind]++
+	if kind == "configs" && b.failConfigsLeft > 0 {
+		b.failConfigsLeft--
+		return true
+	}
+	return false
+}
+
 func (b *mockBackend) signalConfigsRequest() {
 	select {
 	case b.configsRequests <- struct{}{}:
@@ -432,6 +485,11 @@ func (b *mockBackend) waitForConfigsRequest(t *testing.T, timeout time.Duration)
 
 func (b *mockBackend) handle(w http.ResponseWriter, r *http.Request) {
 	b.t.Logf("[MOCK] %s %s", r.Method, r.URL.String())
+	if b.recordRequest(r.URL.Path) {
+		b.signalConfigsRequest()
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	switch {
 	// Mock auth endpoint
 	case strings.Contains(r.URL.Path, "/auth"):

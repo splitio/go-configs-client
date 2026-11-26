@@ -5,11 +5,17 @@ package aiconfig
 
 // asString coerces v to a string. Any other type yields "".
 func asString(v any) string {
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
+	s, _ := asStringOK(v)
 	return s
+}
+
+// asStringOK coerces v to a string, also reporting whether v was a string at all. It tells an
+// absent or malformed value apart from an empty one, which resolving the two schemas needs: an
+// explicitly empty "prompt"."system" is a value the config supplies, so it wins over the legacy
+// "system_prompt", whereas a missing or non-string one falls back to it.
+func asStringOK(v any) (string, bool) {
+	s, ok := v.(string)
+	return s, ok
 }
 
 // asFloat64 coerces v to *float64. encoding/json always produces float64 for JSON numbers; int

@@ -255,13 +255,7 @@ func setupInMemoryClient(
 	}
 
 	// Create tasks using unified polling/push rates
-	splitTasks := synchronizer.SplitTasks{
-		SplitSyncTask:      NewFetchConfigsWithSegmentsTask(workers.SplitUpdater, workers.SegmentUpdater, segmentStorage, cfg.TaskPeriods.PollingRate, logger),
-		SegmentSyncTask:    tasks.NewFetchSegmentsTask(workers.SegmentUpdater, cfg.TaskPeriods.PollingRate, defaultSegmentWorkers, defaultSegmentQueueSize, logger, dummyHC),
-		EventSyncTask:      tasks.NewRecordEventsTask(workers.EventRecorder, advanced.EventsBulkSize, cfg.TaskPeriods.PushRate, logger),
-		ImpressionSyncTask: tasks.NewRecordImpressionsTask(workers.ImpressionRecorder, cfg.TaskPeriods.PushRate, logger, advanced.ImpressionsBulkSize),
-		TelemetrySyncTask:  nil, // MS1: Telemetry disabled - no telemetry sync task
-	}
+	splitTasks := newSplitTasks(cfg, advanced, workers, segmentStorage, dummyHC, logger)
 
 	// Prepare storages struct
 	storages := sdkStorages{
@@ -663,6 +657,36 @@ func (c *ConfigsClient) BlockUntilReady() error {
 	return nil
 }
 
+// newSplitTasks builds the periodic tasks for the configured sync mode. In single sync mode the
+// configs and segments fetch tasks are left nil: commons' manager still runs one full sync at
+// startup (and its retries), but StartPeriodicFetching then has nothing to start, so no polling
+// runs. Streaming is turned off separately by settings.NormalizeSDKConf, so no push manager exists
+// either. The events and impressions tasks are always created, since reporting is independent of
+// the sync mode.
+func newSplitTasks(
+	cfg *settings.ConfigsClientSettings,
+	advanced conf.AdvancedConfig,
+	workers synchronizer.Workers,
+	segmentStorage storage.SegmentStorageConsumer,
+	hc application.MonitorProducerInterface,
+	logger logging.LoggerInterface,
+) synchronizer.SplitTasks {
+	splitTasks := synchronizer.SplitTasks{
+		EventSyncTask:      tasks.NewRecordEventsTask(workers.EventRecorder, advanced.EventsBulkSize, cfg.TaskPeriods.PushRate, logger),
+		ImpressionSyncTask: tasks.NewRecordImpressionsTask(workers.ImpressionRecorder, cfg.TaskPeriods.PushRate, logger, advanced.ImpressionsBulkSize),
+		TelemetrySyncTask:  nil, // MS1: Telemetry disabled - no telemetry sync task
+	}
+
+	if cfg.Advanced.SyncMode == settings.SyncModeSingleSync {
+		logger.Info("Configs SDK starting in single sync mode: configuration is fetched once at initialization; no streaming or polling will run")
+		return splitTasks
+	}
+
+	splitTasks.SplitSyncTask = NewFetchConfigsWithSegmentsTask(workers.SplitUpdater, workers.SegmentUpdater, segmentStorage, cfg.TaskPeriods.PollingRate, logger)
+	splitTasks.SegmentSyncTask = tasks.NewFetchSegmentsTask(workers.SegmentUpdater, cfg.TaskPeriods.PollingRate, defaultSegmentWorkers, defaultSegmentQueueSize, logger, hc)
+	return splitTasks
+}
+
 // initializationManager starts the background sync
 func (c *ConfigsClient) initializationManager(readyChannel chan int) {
 	go c.syncManager.StartBGSync(readyChannel, c.cfg.Advanced.RetryEnabled, func() {
@@ -732,8 +756,23 @@ func validateUserConfig(cfg *settings.ConfigsClientSettings) error {
 		cfg.Advanced.QueueSize = 10000
 	}
 
-	// Validate streamingURL; on failure, disable streaming and fall back to polling
-	if cfg.Advanced.SyncMode != settings.SyncModePolling {
+	// Validate SyncMode: empty means the default; unknown values warn and fall back to the default.
+	// This runs before the streamingURL check so that check sees the resolved mode.
+	switch cfg.Advanced.SyncMode {
+	case settings.SyncModeStreaming, settings.SyncModePolling, settings.SyncModeSingleSync:
+		// valid
+	case "":
+		cfg.Advanced.SyncMode = settings.SyncModeStreaming
+	default:
+		fmt.Printf("SyncMode %q is invalid. Valid values are %q, %q and %q. Falling back to default %q.\n",
+			cfg.Advanced.SyncMode, settings.SyncModeStreaming, settings.SyncModePolling,
+			settings.SyncModeSingleSync, settings.SyncModeStreaming)
+		cfg.Advanced.SyncMode = settings.SyncModeStreaming
+	}
+
+	// Validate streamingURL; on failure, disable streaming and fall back to polling.
+	// Only relevant in streaming mode: polling and singleSync never use the URL.
+	if cfg.Advanced.SyncMode == settings.SyncModeStreaming {
 		parsed, err := url.Parse(cfg.Advanced.StreamingURL)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			fmt.Printf("streamingURL %q is invalid. Disabling streaming; SDK will use polling.\n",

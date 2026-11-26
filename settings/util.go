@@ -36,7 +36,9 @@ func NormalizeSDKConf(sdkConfig AdvancedConfig) (conf.AdvancedConfig, []error) {
 		config.AuthServiceURL = sdkConfig.AuthServiceURL
 	}
 
-	config.StreamingEnabled = sdkConfig.SyncMode != SyncModePolling
+	// Only polling and singleSync turn streaming off; streaming, "" and unknown values keep it on,
+	// matching the default fallback applied by the client's config validation.
+	config.StreamingEnabled = sdkConfig.SyncMode != SyncModePolling && sdkConfig.SyncMode != SyncModeSingleSync
 	if strings.TrimSpace(sdkConfig.StreamingURL) != "" {
 		// StreamingURL is a base URL; the SSE path is appended here
 		config.StreamingServiceURL = strings.TrimRight(strings.TrimSpace(sdkConfig.StreamingURL), "/") + "/sse"

@@ -2,6 +2,8 @@ package client
 
 import (
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/splitio/go-configs-client/aiconfig"
@@ -12,6 +14,8 @@ import (
 	"github.com/splitio/go-split-commons/v10/storage/inmemory/mutexmap"
 	"github.com/splitio/go-toolkit/v5/logging"
 )
+
+func intp(v int) *int { return &v }
 
 func aiTestTarget() *Target {
 	return &Target{Key: Key{MatchingKey: "user-123"}}
@@ -320,6 +324,180 @@ func TestGetAiConfig_ParserReturnsError(t *testing.T) {
 
 	if got.ParsedValue() != nil {
 		t.Errorf("ParsedValue() = %v, want nil", got.ParsedValue())
+	}
+	assertOneImpression(t, mockImpManager, "l")
+}
+
+// TestGetAiConfig_ParsesSchemaWireFormat runs a config value through the real JSON decoding path,
+// so the built-in parser is exercised against the numeric types encoding/json actually produces.
+func TestGetAiConfig_ParsesSchemaWireFormat(t *testing.T) {
+	logger := logging.NewLogger(nil)
+	configStr := `{
+		"provider": "anthropic",
+		"model": "claude-sonnet-5-5",
+		"effort": "medium",
+		"prompt": {
+			"system": "You are a helpful assistant.",
+			"messages": [
+				{"role": "user", "content": "Hello"},
+				{"role": "assistant", "content": "Hi, how can I help?"},
+				{"role": "user", "content": "Summarize this"}
+			]
+		},
+		"limits": {"max_run_tokens": 60000, "fallback_response": "try a narrower question"},
+		"guardrails": {"blocked_response": "I can't help with that.", "policies": {"pii": {"enabled": true, "applies_to": "both", "action": "redact"}}},
+		"model_parameters": {"max_tokens": 4096, "temperature": 0.7, "top_p": 0.4, "stop_sequences": ["END"]},
+		"tools": {"allowed": ["get_weather"]},
+		"custom_properties": {"owner_team": "support-ai"}
+	}`
+	mockEval := &mockEvaluator{result: &evaluator.Result{
+		Treatment: "on", Label: "default rule", Config: &configStr, Type: "ai", Subtype: "llm_call",
+	}}
+	client, _ := newAiTestClient(logger, mockEval)
+
+	got := GetAiConfig(client, "ai-config", aiconfig.LlmCallParserInstance, aiTestTarget(), nil)
+
+	parsed := got.ParsedValue()
+	if parsed == nil {
+		t.Fatal("ParsedValue() = nil, want a payload")
+	}
+	if parsed.Provider != "anthropic" || parsed.Model != "claude-sonnet-5-5" || parsed.Effort != "medium" {
+		t.Errorf("unexpected top-level fields: %+v", parsed)
+	}
+	if parsed.SystemPrompt != "You are a helpful assistant." {
+		t.Errorf("SystemPrompt = %q", parsed.SystemPrompt)
+	}
+	if parsed.UserPrompt != "Summarize this" {
+		t.Errorf("UserPrompt = %q, want the latest user message", parsed.UserPrompt)
+	}
+	if parsed.Temperature == nil || *parsed.Temperature != 0.7 {
+		t.Errorf("Temperature = %v, want 0.7", parsed.Temperature)
+	}
+	if parsed.TopP == nil || *parsed.TopP != 0.4 {
+		t.Errorf("TopP = %v, want 0.4", parsed.TopP)
+	}
+	if parsed.MaxTokens == nil || *parsed.MaxTokens != 4096 {
+		t.Errorf("MaxTokens = %v, want 4096", parsed.MaxTokens)
+	}
+
+	// The current schema's own sections, through the same decoding path.
+	wantPrompt := &aiconfig.Prompt{
+		System: "You are a helpful assistant.",
+		Messages: []aiconfig.Message{
+			{Role: "user", Content: "Hello"},
+			{Role: "assistant", Content: "Hi, how can I help?"},
+			{Role: "user", Content: "Summarize this"},
+		},
+	}
+	if !reflect.DeepEqual(parsed.Prompt, wantPrompt) {
+		t.Errorf("Prompt = %+v, want %+v", parsed.Prompt, wantPrompt)
+	}
+	wantLimits := &aiconfig.Limits{MaxRunTokens: intp(60000), FallbackResponse: "try a narrower question"}
+	if !reflect.DeepEqual(parsed.Limits, wantLimits) {
+		t.Errorf("Limits = %+v, want %+v", parsed.Limits, wantLimits)
+	}
+	wantParameters := map[string]any{"max_tokens": 4096, "temperature": 0.7, "top_p": 0.4, "stop_sequences": []any{"END"}}
+	if !reflect.DeepEqual(parsed.ModelParameters, wantParameters) {
+		t.Errorf("ModelParameters = %v, want %v", parsed.ModelParameters, wantParameters)
+	}
+	if parsed.Tools == nil || !reflect.DeepEqual(parsed.Tools.Allowed, []string{"get_weather"}) {
+		t.Errorf("Tools = %+v, want the allowlist", parsed.Tools)
+	}
+	if !reflect.DeepEqual(parsed.CustomProperties, map[string]any{"owner_team": "support-ai"}) {
+		t.Errorf("CustomProperties = %v", parsed.CustomProperties)
+	}
+
+	// "guardrails" is not exposed on the payload, and every section stays reachable through the
+	// raw value regardless.
+	guardrails, ok := got.Value()["guardrails"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("guardrails missing from Value(): %v", got.Value())
+	}
+	if guardrails["blocked_response"] != "I can't help with that." {
+		t.Errorf("unexpected guardrails in Value(): %v", guardrails)
+	}
+	if _, ok := got.Value()["limits"]; !ok {
+		t.Error("limits missing from Value()")
+	}
+	if _, ok := got.Value()["tools"]; !ok {
+		t.Error("tools missing from Value()")
+	}
+	if _, ok := got.Value()["custom_properties"]; !ok {
+		t.Error("custom_properties missing from Value()")
+	}
+}
+
+// assertLogged fails unless some logged message contains every one of substrings. It uses the
+// capturingLogger defined in configupdate_test.go.
+func assertLogged(t *testing.T, logger *capturingLogger, substrings ...string) {
+	t.Helper()
+	for _, message := range logger.messages {
+		matched := true
+		for _, substring := range substrings {
+			if !strings.Contains(message, substring) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return
+		}
+	}
+	t.Errorf("expected a log message containing %v, got %v", substrings, logger.messages)
+}
+
+func TestGetAiConfig_ParserErrorIsLogged(t *testing.T) {
+	logger := &capturingLogger{}
+	configStr := `{"provider":"openai"}`
+	mockEval := &mockEvaluator{result: &evaluator.Result{
+		Treatment: "on", Label: "l", Config: &configStr, Type: "ai", Subtype: "llm_call",
+	}}
+	client, _ := newAiTestClient(logger, mockEval)
+
+	erroringParser := aiconfig.ParserFunc[aiconfig.LlmCall](func(aiconfig.ParseSource) (*aiconfig.LlmCall, error) {
+		return nil, errors.New("boom")
+	})
+
+	GetAiConfig[aiconfig.LlmCall](client, "ai-config", erroringParser, aiTestTarget(), nil)
+
+	assertLogged(t, logger, "ai-config", "boom")
+}
+
+func TestGetAiConfig_ParserPanicIsLogged(t *testing.T) {
+	logger := &capturingLogger{}
+	configStr := `{"provider":"openai"}`
+	mockEval := &mockEvaluator{result: &evaluator.Result{
+		Treatment: "on", Label: "l", Config: &configStr, Type: "ai", Subtype: "llm_call",
+	}}
+	client, _ := newAiTestClient(logger, mockEval)
+
+	panickingParser := aiconfig.ParserFunc[aiconfig.LlmCall](func(aiconfig.ParseSource) (*aiconfig.LlmCall, error) {
+		panic("boom")
+	})
+
+	GetAiConfig[aiconfig.LlmCall](client, "ai-config", panickingParser, aiTestTarget(), nil)
+
+	assertLogged(t, logger, "ai-config", "panicked", "boom")
+}
+
+// TestGetAiConfig_ParserErrorDiscardsItsPayload pins that an error wins over any payload returned
+// with it, matching the Parser contract: a failed parse has no payload.
+func TestGetAiConfig_ParserErrorDiscardsItsPayload(t *testing.T) {
+	logger := logging.NewLogger(nil)
+	configStr := `{"provider":"openai"}`
+	mockEval := &mockEvaluator{result: &evaluator.Result{
+		Treatment: "on", Label: "l", Config: &configStr, Type: "ai", Subtype: "llm_call",
+	}}
+	client, mockImpManager := newAiTestClient(logger, mockEval)
+
+	partialParser := aiconfig.ParserFunc[aiconfig.LlmCall](func(aiconfig.ParseSource) (*aiconfig.LlmCall, error) {
+		return &aiconfig.LlmCall{Model: "half-parsed"}, errors.New("boom")
+	})
+
+	got := GetAiConfig[aiconfig.LlmCall](client, "ai-config", partialParser, aiTestTarget(), nil)
+
+	if got.ParsedValue() != nil {
+		t.Errorf("ParsedValue() = %+v, want nil", got.ParsedValue())
 	}
 	assertOneImpression(t, mockImpManager, "l")
 }

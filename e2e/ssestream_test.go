@@ -235,6 +235,13 @@ func (s *sseStream) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ConnectionCount returns how many SSE connections have been accepted so far.
+func (s *sseStream) ConnectionCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
+}
+
 // WaitForConnect blocks until a new SSE connection has been accepted (the initial connection, or
 // a reconnection after Drop) and returns a handle to it.
 func (s *sseStream) WaitForConnect(t *testing.T, timeout time.Duration) *sseConn {

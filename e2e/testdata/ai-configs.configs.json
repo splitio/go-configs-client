@@ -1,0 +1,174 @@
+{
+  "configs": {
+    "since": -1,
+    "till": 1763000000000,
+    "updated": [
+      {
+        "identifier": "ai_full",
+        "type": "ai",
+        "subtype": "llm_call",
+        "changeNumber": 1763000000000,
+        "variants": {
+          "full": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "effort": "medium",
+            "prompt": {
+              "system": "You are a helpful assistant.",
+              "messages": [
+                {"role": "user", "content": "What is the weather?"},
+                {"role": "assistant", "content": "Which city?"},
+                {"role": "user", "content": "Buenos Aires"}
+              ]
+            },
+            "limits": {
+              "max_run_tokens": 60000,
+              "max_session_tokens": 500000,
+              "max_steps": 20,
+              "max_spend_usd": 0.5,
+              "fallback_response": "I could not finish this within its limits. Try a narrower question."
+            },
+            "guardrails": {
+              "blocked_response": "I can't help with that request.",
+              "policies": {
+                "pii": {"enabled": true, "applies_to": "both", "action": "redact"},
+                "blocked_topics": {"enabled": false, "applies_to": "output", "action": "block", "topics": ["legal advice"]}
+              }
+            },
+            "model_parameters": {"max_tokens": 4096, "temperature": 0.7, "top_p": 0.4, "stop_sequences": ["END"]},
+            "tools": {"allowed": ["get_weather", "search_docs"]},
+            "custom_properties": {"owner_team": "support-ai"}
+          }
+        },
+        "targeting": {
+          "default": "full",
+          "seed": 1001,
+          "trafficAllocation": 100,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [{"variant": "full", "size": 100}],
+              "matchers": [{"type": "ALL_KEYS"}]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "ai_minimal",
+        "type": "ai",
+        "subtype": "llm_call",
+        "changeNumber": 1763000000000,
+        "variants": {
+          "minimal": {
+            "provider": "openai",
+            "model": "gpt-5",
+            "prompt": {"system": "Be brief"}
+          }
+        },
+        "targeting": {
+          "default": "minimal",
+          "seed": 1002,
+          "trafficAllocation": 100,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [{"variant": "minimal", "size": 100}],
+              "matchers": [{"type": "ALL_KEYS"}]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "ai_sparse",
+        "type": "ai",
+        "changeNumber": 1763000000000,
+        "variants": {
+          "sparse": {
+            "model": "gemini-3",
+            "effort": "low",
+            "guardrails": {
+              "blocked_response": "I can't help with that.",
+              "policies": {"prompt_injection": {"enabled": true, "applies_to": "input", "action": "block"}}
+            }
+          }
+        },
+        "targeting": {
+          "default": "sparse",
+          "seed": 1003,
+          "trafficAllocation": 100,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [{"variant": "sparse", "size": 100}],
+              "matchers": [{"type": "ALL_KEYS"}]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "ai_legacy",
+        "type": "ai",
+        "changeNumber": 1763000000000,
+        "variants": {
+          "legacy": {
+            "provider": "openai",
+            "model": "gpt-4",
+            "system_prompt": "You are a helpful assistant",
+            "user_prompt": "Summarize this",
+            "temperature": 0.2,
+            "top_p": 0.9,
+            "max_tokens": 1024
+          }
+        },
+        "targeting": {
+          "default": "legacy",
+          "seed": 1004,
+          "trafficAllocation": 100,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [{"variant": "legacy", "size": 100}],
+              "matchers": [{"type": "ALL_KEYS"}]
+            }
+          ]
+        }
+      },
+      {
+        "identifier": "ai_mixed",
+        "type": "ai",
+        "subtype": "llm_call",
+        "changeNumber": 1763000000000,
+        "variants": {
+          "mixed": {
+            "provider": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "system_prompt": "legacy system prompt",
+            "user_prompt": "legacy user prompt",
+            "temperature": 0.1,
+            "top_p": 0.2,
+            "max_tokens": 10,
+            "prompt": {"messages": [{"role": "user", "content": "nested user prompt"}]},
+            "model_parameters": {"temperature": 0.9}
+          }
+        },
+        "targeting": {
+          "default": "mixed",
+          "seed": 1005,
+          "trafficAllocation": 100,
+          "conditions": [
+            {
+              "type": "ROLLOUT",
+              "label": "default rule",
+              "partitions": [{"variant": "mixed", "size": 100}],
+              "matchers": [{"type": "ALL_KEYS"}]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

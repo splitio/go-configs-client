@@ -54,3 +54,24 @@ func TestNormalizeSDKConfStreamingAppendsSSEPath(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeSDKConfStreamingEnabledPerSyncMode(t *testing.T) {
+	for mode, want := range map[string]bool{
+		SyncModeStreaming:  true,
+		SyncModePolling:    false,
+		SyncModeSingleSync: false,
+		"":                 true, // empty means the default
+		"unknown":          true, // unknown values fall back to the default
+	} {
+		config, errs := NormalizeSDKConf(AdvancedConfig{SyncMode: mode, StreamingURL: "https://custom.streaming.example.com"})
+		if len(errs) != 0 {
+			t.Errorf("mode %q: expected no errors, got %v", mode, errs)
+		}
+		if config.StreamingEnabled != want {
+			t.Errorf("mode %q: StreamingEnabled = %v, want %v", mode, config.StreamingEnabled, want)
+		}
+		if config.StreamingServiceURL != "https://custom.streaming.example.com/sse" {
+			t.Errorf("mode %q: StreamingServiceURL = %q", mode, config.StreamingServiceURL)
+		}
+	}
+}

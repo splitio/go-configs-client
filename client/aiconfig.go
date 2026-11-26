@@ -1,12 +1,14 @@
 package client
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/splitio/go-configs-client/aiconfig"
 	localDtos "github.com/splitio/go-configs-client/dtos"
 	"github.com/splitio/go-split-commons/v10/engine/evaluator"
 	"github.com/splitio/go-split-commons/v10/engine/evaluator/impressionlabels"
+	"github.com/splitio/go-toolkit/v5/logging"
 )
 
 // AiConfig is the result of GetAiConfig: a Config-like wrapper that additionally exposes the
@@ -179,7 +181,9 @@ func effectiveSubtype(subtype string) string {
 // fallback was returned.
 //
 // A parser that returns an error or panics degrades only ParsedValue() to nil; the treatment and
-// label are left as whatever evaluation produced, since the config itself resolved fine.
+// label are left as whatever evaluation produced, since the config itself resolved fine. The
+// failure is logged at Warning level. The built-in aiconfig.LlmCallParser never fails, so this
+// applies to caller-supplied parsers.
 //
 // This is a package-level function, not a method on ConfigsClient, because Go methods cannot
 // declare their own type parameters; T is inferred from parser, so callers never write it
@@ -192,7 +196,7 @@ func GetAiConfig[T any](client *ConfigsClient, configName string, parser aiconfi
 	result, track := client.evaluateAiConfig(configName, target)
 	if result == nil {
 		treatment, value, _ := client.resolveAiFallback(configName, nil, "")
-		return newAiConfig(parser, treatment, value)
+		return newAiConfig(client.logger, configName, parser, treatment, value)
 	}
 
 	treatment, label := result.Treatment, result.Label
@@ -212,15 +216,15 @@ func GetAiConfig[T any](client *ConfigsClient, configName string, parser aiconfi
 		client.recordImpression(configName, target, result, evaluationOptions)
 	}
 
-	return newAiConfig(parser, treatment, value)
+	return newAiConfig(client.logger, configName, parser, treatment, value)
 }
 
 // newAiConfig wraps a resolved variant and value, running parser over value unless the variant is
 // control, which never carries a parsed payload.
-func newAiConfig[T any](parser aiconfig.Parser[T], treatment string, value map[string]interface{}) AiConfig[T] {
+func newAiConfig[T any](logger logging.LoggerInterface, configName string, parser aiconfig.Parser[T], treatment string, value map[string]interface{}) AiConfig[T] {
 	var parsedValue *T
 	if treatment != evaluator.Control {
-		parsedValue = resolveTyped(parser, value)
+		parsedValue = resolveTyped(logger, configName, parser, value)
 	}
 	return &aiConfigImpl[T]{variant: treatment, value: value, parsedValue: parsedValue}
 }
@@ -228,15 +232,31 @@ func newAiConfig[T any](parser aiconfig.Parser[T], treatment string, value map[s
 // resolveTyped runs parser.Parse over value, recovering a panic and treating it the same as a
 // returned error: both degrade to a nil payload. Neither touches the label — the config itself
 // resolved fine, the parser just couldn't produce a payload from it.
-func resolveTyped[T any](parser aiconfig.Parser[T], value map[string]interface{}) *T {
+//
+// The failure is not invisible, though: an error or panic is logged at Warning level, like the
+// other degraded paths of GetAiConfig, so a nil ParsedValue() can be diagnosed. Logging never
+// changes the returned payload, the variant or the impression. The built-in LlmCallParser never
+// fails, so this only ever reports a caller-supplied parser.
+func resolveTyped[T any](logger logging.LoggerInterface, configName string, parser aiconfig.Parser[T], value map[string]interface{}) *T {
 	var parsed *T
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
 				parsed = nil
+				if logger != nil {
+					logger.Warning(fmt.Sprintf("GetAiConfig: parser panicked for config %q, ParsedValue() will be nil: %v", configName, r))
+				}
 			}
 		}()
-		parsed, _ = parser.Parse(aiconfig.NewParseSource(value))
+		var err error
+		parsed, err = parser.Parse(aiconfig.NewParseSource(value))
+		if err != nil {
+			// An error discards whatever payload came with it, like a panic does.
+			parsed = nil
+			if logger != nil {
+				logger.Warning(fmt.Sprintf("GetAiConfig: parser failed for config %q, ParsedValue() will be nil: %v", configName, err))
+			}
+		}
 	}()
 
 	return parsed
